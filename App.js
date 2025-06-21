@@ -1,7 +1,13 @@
-import React from 'react';
-import AppNavigator from './navigation/AppNavigator';
+import RootStack from './navigation/app_nav';
+import MyDrawer from './navigation/drawer_nav';
+import { NavigationContainer } from '@react-navigation/native';
 
 export default function App() {
-  return <AppNavigator />
-  ;
+  return (
+    <NavigationContainer>
+      <RootStack/>
+    </NavigationContainer>
+  );
 }
+
+
