@@ -10,6 +10,7 @@ import DrawerTab from './drawer_nav';
 import FoodScreen from '../screens/Explore/FoodScreen';
 import AdminScreen from '../screens/Explore/AdminScreen';
 import EducationScreen from '../screens/Explore/EducationScreen';
+import ump_logo from '../assets/ump_logo.png'
 
 const Stack = createNativeStackNavigator();
 
@@ -25,9 +26,26 @@ function RootStack() {
       <Stack.Screen name="Explore" component={ExploreScreen} options = {{
         headerShown: false,
       }}/>
-      <Stack.Screen name="Profile" component={ProfileScreen} options = {{
-        headerShown: false
-      }}/>
+      <Stack.Screen
+  name="Profile"
+  component={ProfileScreen}
+  options={{
+    title: 'Profile',
+    headerRight: () => (
+      <Image
+        source={ump_logo}
+        style={{
+          width: 35,
+          height: 35,
+          marginRight: 10,
+          borderRadius: 8,
+        }}
+        resizeMode="contain"
+      />
+    ),
+  }}
+/>
+
       <Stack.Screen name="Food" component={FoodScreen} />
       <Stack.Screen name="Admin" component={AdminScreen} />
       <Stack.Screen name="Education" component={EducationScreen} />
