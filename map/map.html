@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>UMP Campus Map</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+  <style>
+    html, body, #map {
+      height: 100%;
+      margin: 0; padding: 0;
+    }
+    .leaflet-popup-content {
+      font-weight: bold;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<script>
+  const map = L.map('map').setView([-25.436, 30.981], 18);
+
+  // Mapbox Satellite Streets style - better for roads + buildings
+  L.tileLayer('https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/512/{z}/{x}/{y}@2x?access_token=pk.eyJ1IjoiYmFzczMzMSIsImEiOiJjbWNxaGhxOGcwY2RjMmlxdDFwcnIwa2dsIn0.VITgI7F8vwB235JBbpTr_A', {
+    attribution: '© Mapbox © OpenStreetMap',
+    tileSize: 512,
+    zoomOffset: -1,
+    maxZoom: 20
+  }).addTo(map);
+
+  // Campus locations
+  const locations = [
+    { name: "Main Gate", lat: -25.437188, lng: 30.981834 },
+    { name: "Building 5 Lecture Halls & Old ICT Lab", lat: -25.435572, lng: 30.982823 },
+    // Add more here as you want
+  ];
+
+  // Custom icon example (simple blue marker)
+  const customIcon = L.icon({
+    iconUrl: 'https://cdn-icons-png.flaticon.com/512/684/684908.png',
+    iconSize: [32, 37],
+    iconAnchor: [16, 37],
+    popupAnchor: [0, -37]
+  });
+
+  // Add markers
+  locations.forEach(loc => {
+    L.marker([loc.lat, loc.lng], { icon: customIcon })
+      .addTo(map)
+      .bindPopup(`<b>${loc.name}</b>`);
+  });
+
+  // Draw route polyline (example from Main Gate to Building 5, approximate)
+  const routeCoords = [
+    [-25.437188, 30.981834],  // Main Gate
+    [-25.436900, 30.982200],
+    [-25.436200, 30.982600],
+    [-25.435572, 30.982823]   // Building 5 Lecture Halls
+  ];
+
+  L.polyline(routeCoords, {color: 'red', weight: 4, opacity: 0.8}).addTo(map);
+
+</script>
+
+</body>
+</html>

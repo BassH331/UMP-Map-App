@@ -1,4 +1,5 @@
 import React from 'react';
+import CustomExploreHeader from '../components/CustomExploreHeader';
 import { createDrawerNavigator } from '@react-navigation/drawer';
 import {
   View,
@@ -22,28 +23,41 @@ import { Image } from 'react-native';
 
 // Function to create the search bar for the header
 function SearchBar({ navigation }) {
-  // Added navigation prop to open drawer
-  const [searchText, setSearchText] = React.useState('');
-  
+  const [searchTextLocal, setSearchTextLocal] = React.useState(getSearchText());
+
+  React.useEffect(() => {
+    const unsubscribe = subscribeToSearch(setSearchTextLocal);
+    return () => unsubscribe();
+  }, []);
+
+  const handleSearchChange = (text) => {
+    setSearchText(text);         // update global state
+    setSearchTextLocal(text);    // update local input state
+  };
 
   return (
     <View style={styles.headerContainerDynamic}>
-      <View style={[styles.searchBarCustom, {
-        left: "7%",
-        ...Platform.select({
-          ios: {
-            left: "-7%"
-          }
-        })
-        }]}>
+      <View style={[
+        styles.searchBarCustom,
+        {
+          left: "7%",
+          ...Platform.select({ ios: { left: "-7%" } }),
+        },
+      ]}>
         <TextInput
           style={styles.searchInputCustom}
           placeholder="Search..."
           placeholderTextColor="#999"
-          value={searchText}
-          onChangeText={setSearchText}
+          value={searchTextLocal}
+          onChangeText={handleSearchChange}
         />
-        <Ionicons name="search-outline" size={20} color="darkblue" left = {20} style={{ ...Platform.select({ ios: {left: '39%'}})}}/>
+        <Ionicons
+          name="search-outline"
+          size={20}
+          color="darkblue"
+          left={20}
+          style={{ ...Platform.select({ ios: { left: '39%' } }) }}
+        />
       </View>
     </View>
   );
@@ -109,7 +123,8 @@ function DrawerTab() {
         component={HomeScreen}
         options={{
           title: 'Home',
-          headerTitle: (props) => <SearchBar {...props} />,
+         headerTitle: () => <CustomExploreHeader />,
+
           drawerIcon: ({ focused, color, size }) => (
             <View style={styles.drawerIcons}>
               <Image

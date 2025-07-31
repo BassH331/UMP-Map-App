@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   StyleSheet,
@@ -8,14 +8,85 @@ import {
   Animated,
   Platform,
   useWindowDimensions,
+  Text,
+  PanResponder,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import WebView from 'react-native-webview';
 import { Button } from '@rneui/base';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { getSearchText, subscribeToSearch } from '../utils/searchStore';
+
+
 
 export default function HomeScreen() {
+
+const panY = useRef(new Animated.Value(0)).current;
+const translateY = Animated.add(panY, new Animated.Value(100));
+
+const [isSheetExpanded, setIsSheetExpanded] = useState(false); // Add this at top
+
+const panResponder = useRef(
+  PanResponder.create({
+    onMoveShouldSetPanResponder: (_, gestureState) => {
+      return Math.abs(gestureState.dy) > 10;
+    },
+    onPanResponderMove: Animated.event(
+      [null, { dy: panY }],
+      { useNativeDriver: false }
+    ),
+    onPanResponderRelease: (_, gestureState) => {
+      if (gestureState.dy > 100) {
+        // Swipe down – collapse sheet
+        Animated.timing(panY, {
+          toValue: 300,
+          duration: 300,
+          useNativeDriver: false,
+        }).start(() => setIsSheetExpanded(false));
+      } else {
+        // Swipe up – expand sheet
+        Animated.timing(panY, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: false,
+        }).start(() => setIsSheetExpanded(true));
+      }
+    },
+  })
+).current;
+
+
+  const [expandedCardId, setExpandedCardId] = useState(null);
+
+  const [searchText, setSearchText] = React.useState(getSearchText());
+
+  React.useEffect(() => {
+    const unsubscribe = subscribeToSearch(setSearchText);
+    return () => unsubscribe();
+  }, []);
+
+  const buildings = [
+    {
+      id: '1',
+      name: 'Dining Hall - Building 13',
+      image: require('../Campus_img/B13_dining_hall.jpg'),
+    },
+    {
+      id: '2',
+      name: 'Main Tuckshop - Building 5',
+      image: require('../Campus_img/Cafeteria_old_lib.jpg'),
+    },
+    {
+      id: '3',
+      name: 'Computer Lab - Building 8',
+      image: require('../Campus_img/ICT_labs.jpg'),
+    },
+  ];
+
+  const filteredBuildings = buildings.filter((b) =>
+    b.name.toLowerCase().includes(searchText.toLowerCase())
+  );
 
   const { width: screenWidth } = useWindowDimensions(); // Get the current screen width
 
@@ -239,6 +310,7 @@ export default function HomeScreen() {
           source={{ html: mapHtml }}
           style={styles.webView}
         />
+        {/* Location Image 
         <Animated.View
           style={[
             styles.locationImageContainer,
@@ -257,8 +329,102 @@ export default function HomeScreen() {
               resizeMode="contain"
             />
           </TouchableOpacity>
-        </Animated.View>
+        </Animated.View>*/}
       </View>
+      <Animated.View
+  style={[
+    styles.bottomSheet,
+    {
+      transform: [{ translateY }],
+    },
+  ]}
+  {...panResponder.panHandlers}
+><TouchableOpacity
+  onPress={() => {
+    if (isSheetExpanded) {
+      // Collapse sheet
+      Animated.timing(panY, {
+        toValue: 300,
+        duration: 300,
+        useNativeDriver: false,
+      }).start(() => setIsSheetExpanded(false));
+    } else {
+      // Expand sheet
+      Animated.timing(panY, {
+        toValue: 0,
+        duration: 300,
+        useNativeDriver: false,
+      }).start(() => setIsSheetExpanded(true));
+    }
+  }}
+  style={styles.arrowTouchable}
+>
+  <Ionicons
+    name={isSheetExpanded ? 'chevron-down-outline' : 'chevron-up-outline'}
+    size={28}
+    color="#999"
+    style={styles.arrowIcon}
+  />
+</TouchableOpacity>
+
+
+      {searchText.length > 0 && (
+  
+
+<ScrollView contentContainerStyle={styles.cardContainer}>
+    {filteredBuildings.length > 0 ? (
+      filteredBuildings.map((item) => {
+        const isExpanded = expandedCardId === item.id;
+        return (
+          <View key={item.id} style={styles.card}>
+            <Image source={item.image} style={styles.image} />
+            <View style={styles.cardContent}>
+              <Text style={styles.buildingName}>{item.name}</Text>
+              <Text style={styles.buildingType}>{item.type || 'Campus Building'}</Text>
+              <Text style={styles.buildingDistance}>
+                {item.distance || '200m away'}
+              </Text>
+
+              {isExpanded && (
+                <View style={styles.expandedContent}>
+                  <Text style={styles.detailText}>
+                    {item.description || 'No description available'}
+                  </Text>
+                  <Text style={styles.detailText}>
+                    Open Hours: {item.hours || '8:00 AM - 5:00 PM'}
+                  </Text>
+                  <Text style={styles.detailText}>
+                    Contact: {item.contact || 'Not Available'}
+                  </Text>
+                </View>
+              )}
+
+              <View style={styles.buttonRow}>
+                <TouchableOpacity
+                  style={styles.viewButton}
+                  onPress={() => setExpandedCardId(isExpanded ? null : item.id)}
+                >
+                  <Text style={styles.viewButtonText}>
+                    {isExpanded ? 'Hide' : 'View'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.navigateButton}>
+                  <Text style={styles.navigateButtonText}>Navigate</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        );
+      })
+    ) : (
+      <Text style={styles.noResult}>No results for "{searchText}"</Text>
+    )}
+  </ScrollView>
+  
+
+
+)}</Animated.View>
+      
     </View>
   );
 }
@@ -300,5 +466,147 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     elevation: 10,
+  },
+  cardContainer: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+  },
+  card: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    marginBottom: 20,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  image: {
+    width: '100%',
+    height: 180,
+    resizeMode: 'cover',
+  },
+  cardContent: {
+    padding: 12,
+  },
+  buildingName: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#003366',
+    marginBottom: 4,
+  },
+  buildingType: {
+    fontSize: 14,
+    color: '#666',
+    marginBottom: 6,
+  },
+  buildingDistance: {
+    fontSize: 13,
+    color: '#1E90FF',
+    marginBottom: 10,
+  },
+  navigateButton: {
+    backgroundColor: '#1E90FF',
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  navigateButtonText: {
+    color: '#fff',
+    fontWeight: '600',
+    fontSize: 15,
+  },
+  noResult: {
+    marginTop: 20,
+    fontSize: 16,
+    color: '#999',
+    textAlign: 'center',
+  },
+  expandedContent: {
+  marginTop: 10,
+  padding: 10,
+  backgroundColor: '#F0F8FF',
+  borderRadius: 8,
+},
+
+detailText: {
+  fontSize: 13,
+  color: '#333',
+  marginBottom: 4,
+},
+
+buttonRow: {
+  flexDirection: 'row',
+  justifyContent: 'space-between',
+  marginTop: 12,
+},
+
+viewButton: {
+  backgroundColor: '#E6F0FA',
+  paddingVertical: 10,
+  paddingHorizontal: 20,
+  borderRadius: 10,
+},
+
+viewButtonText: {
+  color: '#1E90FF',
+  fontWeight: '600',
+},
+
+navigateButton: {
+  backgroundColor: '#1E90FF',
+  paddingVertical: 10,
+  paddingHorizontal: 20,
+  borderRadius: 10,
+},
+
+navigateButtonText: {
+  color: '#fff',
+  fontWeight: '600',
+},
+bottomSheet: {
+  position: 'absolute',
+  left: 0,
+  right: 0,
+  bottom: 0,
+  top: '35%', // Initial height
+  backgroundColor: 'white',
+  borderTopLeftRadius: 20,
+  borderTopRightRadius: 20,
+  paddingTop: 10,
+  elevation: 12,
+  shadowColor: '#000',
+  shadowOffset: { width: 0, height: -3 },
+  shadowOpacity: 0.1,
+  shadowRadius: 6,
+},
+
+dragHandle: {
+  width: 60,
+  height: 6,
+  borderRadius: 3,
+  backgroundColor: '#ccc',
+  alignSelf: 'center',
+  marginBottom: 8,
+},
+arrowTouchable: {
+    alignSelf: 'center',      // Center horizontally inside the bottom sheet
+    padding: 10,              // Make the touch area bigger for easier tapping
+    marginBottom: 8,          // Some space below the arrow
+    backgroundColor: '#f0f0f0', // Light background so the arrow stands out (optional)
+    borderRadius: 20,         // Rounded edges to look like a pill shape
+    width: 50,                // Width to create a visible tappable area
+    height: 40,               // Height for comfortable tap target
+    justifyContent: 'center', // Center the icon vertically
+    shadowColor: '#000',      // Add subtle shadow for depth (optional)
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
+    elevation: 3,             // For Android shadow
+  },
+
+  arrowIcon: {
+    alignSelf: 'center',
   },
 });
