@@ -1,0 +1,111 @@
+import React from 'react';
+import { View, Text, Image, StyleSheet, TouchableOpacity } from 'react-native';
+
+export default function BuildingCard({ item, isExpanded, onToggleExpand }) {
+  return (
+    <View key={item.id} style={styles.card}>
+      <Image
+        source={{ uri: item.imageurl || 'https://via.placeholder.com/300' }}
+        style={styles.image}
+      />
+      <View style={styles.cardContent}>
+        <Text style={styles.buildingName}>{item.name}</Text>
+        <Text style={styles.buildingType}>{item.type || 'Campus Building'}</Text>
+        <Text style={styles.buildingDistance}>{item.distance || '200m away'}</Text>
+
+        {isExpanded && (
+          <View style={styles.expandedContent}>
+            <Text style={styles.detailText}>{item.description || 'No description available'}</Text>
+            <Text style={styles.detailText}>Open Hours: {item.hours || '8:00 AM - 5:00 PM'}</Text>
+            <Text style={styles.detailText}>Contact: {item.contact || 'Not Available'}</Text>
+          </View>
+        )}
+
+        <View style={styles.buttonRow}>
+          <TouchableOpacity style={styles.viewButton} onPress={onToggleExpand}>
+            <Text style={styles.viewButtonText}>
+              {isExpanded ? 'Hide' : 'View'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navigateButton}>
+            <Text style={styles.navigateButtonText}>Navigate</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    marginBottom: 20,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  image: {
+    width: '100%',
+    height: 180,
+    resizeMode: 'cover',
+  },
+  cardContent: {
+    padding: 12,
+  },
+  buildingName: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#003366',
+    marginBottom: 4,
+  },
+  buildingType: {
+    fontSize: 14,
+    color: '#666',
+    marginBottom: 6,
+  },
+  buildingDistance: {
+    fontSize: 13,
+    color: '#1E90FF',
+    marginBottom: 10,
+  },
+  expandedContent: {
+    marginTop: 10,
+    padding: 10,
+    backgroundColor: '#F0F8FF',
+    borderRadius: 8,
+  },
+  detailText: {
+    fontSize: 13,
+    color: '#333',
+    marginBottom: 4,
+  },
+  buttonRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 12,
+  },
+  viewButton: {
+    backgroundColor: '#E6F0FA',
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 10,
+  },
+  viewButtonText: {
+    color: '#1E90FF',
+    fontWeight: '600',
+  },
+  navigateButton: {
+    backgroundColor: '#1E90FF',
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 10,
+  },
+  navigateButtonText: {
+    color: '#fff',
+    fontWeight: '600',
+  },
+});

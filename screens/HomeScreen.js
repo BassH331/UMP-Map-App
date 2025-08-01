@@ -17,13 +17,13 @@ import { Button } from '@rneui/base';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { getSearchText, subscribeToSearch } from '../utils/searchStore';
-
-
+import BuildingCard from '../Campus_img/BuildingCard';
+import useBuildings from '../hooks/useBuildings';
 
 export default function HomeScreen() {
 
 const panY = useRef(new Animated.Value(0)).current;
-const translateY = Animated.add(panY, new Animated.Value(100));
+const translateY = panY; // Use panY directly
 
 const [isSheetExpanded, setIsSheetExpanded] = useState(false); // Add this at top
 
@@ -58,6 +58,7 @@ const panResponder = useRef(
 
 
   const [expandedCardId, setExpandedCardId] = useState(null);
+  const [expandedCardIds, setExpandedCardIds] = useState([]);
 
   const [searchText, setSearchText] = React.useState(getSearchText());
 
@@ -66,23 +67,29 @@ const panResponder = useRef(
     return () => unsubscribe();
   }, []);
 
-  const buildings = [
-    {
-      id: '1',
-      name: 'Dining Hall - Building 13',
-      image: require('../Campus_img/B13_dining_hall.jpg'),
-    },
-    {
-      id: '2',
-      name: 'Main Tuckshop - Building 5',
-      image: require('../Campus_img/Cafeteria_old_lib.jpg'),
-    },
-    {
-      id: '3',
-      name: 'Computer Lab - Building 8',
-      image: require('../Campus_img/ICT_labs.jpg'),
-    },
-  ];
+  useEffect(() => {
+  if (searchText.length > 0) {
+    // Expand all cards when searching and show the bottom sheet
+    setExpandedCardIds(filteredBuildings.map(b => b.id));
+    // Expand the bottom sheet
+    Animated.timing(panY, {
+      toValue: 0,
+      duration: 300,
+      useNativeDriver: false,
+    }).start(() => setIsSheetExpanded(true));
+  } else {
+    // Collapse all cards and hide the bottom sheet when search is empty
+    setExpandedCardIds([]);
+    // Collapse the bottom sheet
+    Animated.timing(panY, {
+      toValue: 300,
+      duration: 300,
+      useNativeDriver: false,
+    }).start(() => setIsSheetExpanded(false));
+  }
+}, [searchText, filteredBuildings]); // Add filteredBuildings to dependencies
+
+  const { buildings, loading } = useBuildings();
 
   const filteredBuildings = buildings.filter((b) =>
     b.name.toLowerCase().includes(searchText.toLowerCase())
@@ -357,8 +364,31 @@ const panResponder = useRef(
       }).start(() => setIsSheetExpanded(true));
     }
   }}
+  style={styles.sheetHeaderTouchable}
+>
+  <Text style={styles.sheetHeader}>Search Results</Text>
+</TouchableOpacity>
+<TouchableOpacity
+  onPress={() => {
+    if (isSheetExpanded) {
+      // Collapse sheet
+      Animated.timing(panY, {
+        toValue: 300,
+        duration: 300,
+        useNativeDriver: false,
+      }).start(() => setIsSheetExpanded(false));
+    } else {
+      // Expand sheet
+      Animated.timing(panY, {
+        toValue: 0,
+        duration: 300,
+        useNativeDriver: false,
+      }).start(() => setIsSheetExpanded(true));
+    }
+  }}
   style={styles.arrowTouchable}
 >
+  
   <Ionicons
     name={isSheetExpanded ? 'chevron-down-outline' : 'chevron-up-outline'}
     size={28}
@@ -367,53 +397,30 @@ const panResponder = useRef(
   />
 </TouchableOpacity>
 
-
+  
       {searchText.length > 0 && (
   
 
 <ScrollView contentContainerStyle={styles.cardContainer}>
     {filteredBuildings.length > 0 ? (
       filteredBuildings.map((item) => {
-        const isExpanded = expandedCardId === item.id;
+        const isExpanded = expandedCardIds.includes(item.id);
+
+
         return (
-          <View key={item.id} style={styles.card}>
-            <Image source={item.image} style={styles.image} />
-            <View style={styles.cardContent}>
-              <Text style={styles.buildingName}>{item.name}</Text>
-              <Text style={styles.buildingType}>{item.type || 'Campus Building'}</Text>
-              <Text style={styles.buildingDistance}>
-                {item.distance || '200m away'}
-              </Text>
+          <BuildingCard
+            key={item.id || item.name}
+            item={item}
+            isExpanded={expandedCardIds.includes(item.id)}
+            onToggleExpand={() => {
+              if (expandedCardIds.includes(item.id)) {
+                setExpandedCardIds((prev) => prev.filter((id) => id !== item.id));
+              } else {
+                setExpandedCardIds((prev) => [...prev, item.id]);
+              }
+            }}
+          />
 
-              {isExpanded && (
-                <View style={styles.expandedContent}>
-                  <Text style={styles.detailText}>
-                    {item.description || 'No description available'}
-                  </Text>
-                  <Text style={styles.detailText}>
-                    Open Hours: {item.hours || '8:00 AM - 5:00 PM'}
-                  </Text>
-                  <Text style={styles.detailText}>
-                    Contact: {item.contact || 'Not Available'}
-                  </Text>
-                </View>
-              )}
-
-              <View style={styles.buttonRow}>
-                <TouchableOpacity
-                  style={styles.viewButton}
-                  onPress={() => setExpandedCardId(isExpanded ? null : item.id)}
-                >
-                  <Text style={styles.viewButtonText}>
-                    {isExpanded ? 'Hide' : 'View'}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.navigateButton}>
-                  <Text style={styles.navigateButtonText}>Navigate</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
         );
       })
     ) : (
@@ -609,4 +616,17 @@ arrowTouchable: {
   arrowIcon: {
     alignSelf: 'center',
   },
+  sheetHeader: {
+  fontSize: 20,
+  fontWeight: '700',
+  color: '#003366',
+  textAlign: 'center',
+  marginBottom: 8,
+  marginTop: -5,
+  letterSpacing: 0.5,
+},
+sheetHeaderTouchable: {
+  paddingVertical: 10,
+  alignItems: 'center',
+}
 });

@@ -10,6 +10,7 @@ import DrawerTab from './drawer_nav';
 import FoodScreen from '../screens/Explore/FoodScreen';
 import AdminScreen from '../screens/Explore/AdminScreen';
 import EducationScreen from '../screens/Explore/EducationScreen';
+import DirectionsScreen from '../screens/DirectionsScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -31,6 +32,7 @@ function RootStack() {
       <Stack.Screen name="Food" component={FoodScreen} />
       <Stack.Screen name="Admin" component={AdminScreen} />
       <Stack.Screen name="Education" component={EducationScreen} />
+      <Stack.Screen name="Directions" component={DirectionsScreen} />
     </Stack.Navigator>
   );
 }
