@@ -15,6 +15,7 @@ import LibrariesScreen from '../screens/Explore/LibrariesScreen';
 import ParkingBaysScreen from '../screens/Explore/ParkingBaysScreen';
 import ResidenceScreen from '../screens/Explore/ResidenceScreen';
 import ComputerLabsScreen from '../screens/Explore/ComputerLabsScreen';
+import SettingsScreen from '../screens/SettingsScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -31,6 +32,9 @@ function RootStack() {
         headerShown: false,
       }}/>
       <Stack.Screen name="Profile" component={ProfileScreen} options = {{
+        headerShown: false
+      }}/>
+      <Stack.Screen name="Settings" component={SettingsScreen} options = {{
         headerShown: false
       }}/>
       <Stack.Screen name="Food" component={FoodScreen} />

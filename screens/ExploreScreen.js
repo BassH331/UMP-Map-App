@@ -11,23 +11,7 @@ export default function HomeScreen() {
 
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-      <Text>Explore Screen</Text>
-      <Button
-        onPress={() => navigation.navigate('Admin')}
-        title = {"Admin"}>
-      </Button>
-      <Button
-        onPress={() => navigation.navigate('Food')}
-        title = {"Food"}>
-      </Button>
-      <Button
-        onPress={() => navigation.navigate('Education')}
-        title = {"Education"}>
-      </Button>
-      <Button
-        onPress={() => navigation.goBack()}
-        title = {"Return to Home Page"}>
-      </Button>
+      <Text>Explore Screen - Under Construction</Text>
     </View>
   );
 }
