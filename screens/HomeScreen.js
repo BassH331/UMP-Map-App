@@ -284,22 +284,7 @@ const panResponder = useRef(
               <Ionicons name="home-outline" size={24} color="white" paddingHorizontal={5}/>Residencies
             </Button>
           </View>
-          <View style={[styles.buttonContainer, { marginHorizontal: 15 }]}>
-            <Button
-              onPress={() => navigation.navigate('Education')}
-              title="Residencies"
-              color={textColor}
-              ViewComponent={LinearGradient} // Don't forget this!
-              linearGradientProps={{
-                colors: ["darkblue", "turquoise"],
-                start: { x: 0.5, y: 0.5 },
-                end: { x: 1, y: 0.5 },
-              }}
-              Linear Gradient
-            >
-              <Ionicons name="walk-outline" size={24} color="white" paddingHorizontal={5}/>Toilets
-            </Button>
-          </View>
+          
           <View style={[styles.buttonContainer, { marginHorizontal: 15 }]}>
           </View>
         </View>
