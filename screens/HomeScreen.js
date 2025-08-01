@@ -222,7 +222,7 @@ const panResponder = useRef(
           </View>
           <View style={[styles.buttonContainer, { marginHorizontal: 15 }]}>
             <Button
-              onPress={() => navigation.navigate('Education')}
+              onPress={() => navigation.navigate('Libraries')}
               title="Libraries"
               color={textColor}
               ViewComponent={LinearGradient} // Don't forget this!
@@ -238,7 +238,7 @@ const panResponder = useRef(
           </View>
           <View style={[styles.buttonContainer, { marginHorizontal: 15 }]}>
             <Button
-              onPress={() => navigation.navigate('Education')}
+              onPress={() => navigation.navigate('ComputerLabs')}
               title="Computer Labs"
               color={textColor}
               ViewComponent={LinearGradient} // Don't forget this!
@@ -254,7 +254,7 @@ const panResponder = useRef(
           </View>
           <View style={[styles.buttonContainer, { marginHorizontal: 15 }]}>
             <Button
-              onPress={() => navigation.navigate('Education')}
+              onPress={() => navigation.navigate('ParkingBay')}
               title="Parking"
               color={textColor}
               ViewComponent={LinearGradient} // Don't forget this!
@@ -270,7 +270,7 @@ const panResponder = useRef(
           </View>
           <View style={[styles.buttonContainer, { marginHorizontal: 15 }]}>
             <Button
-              onPress={() => navigation.navigate('Education')}
+              onPress={() => navigation.navigate('Residence')}
               title="Residencies"
               color={textColor}
               ViewComponent={LinearGradient} // Don't forget this!
@@ -315,8 +315,6 @@ const panResponder = useRef(
           </TouchableOpacity>
         </Animated.View>*/}
       </View>
-      
-      
     </View>
   );
 }

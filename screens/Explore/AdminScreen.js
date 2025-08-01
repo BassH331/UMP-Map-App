@@ -1,18 +1,61 @@
-import * as React from 'react';
-import { View, Text, Button } from 'react-native';
-import { NavigationContainer, Navigation} from '@react-navigation/native';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import {useNavigation} from '@react-navigation/native';
+import React, { useState } from 'react';
+import { ScrollView, ActivityIndicator, View, Text } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import BuildingCard from '../../components/BuildingCard'; // Adjust if needed
+import useBuildings from '../../hooks/useBuildings';
 
-export default function AdminScreen() {
+export default function FoodScreen() {
+  const [expandedCardId, setExpandedCardId] = useState(null);
+  const { buildings, loading } = useBuildings();
 
   const navigation = useNavigation();
 
+  // Filter based on keywords in the name
+  const foodBuildings = buildings.filter((b) => {
+  const name = b.name?.toLowerCase() || '';
   return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-      <Text>
-        Admin Screen
-      </Text>
-    </View>
+    name.includes('admin') ||
+    name.includes('10') ||
+    name.includes('9') ||
+    name.includes('6') ||
+    name.includes('office')
+    );
+});
+
+
+  const handleNavigate = (buildingName) => {
+    navigation.navigate('Directions', {
+      destination: { name: buildingName },
+    });
+  };
+
+  if (loading) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingTop: 40 }}>
+        <ActivityIndicator size="large" color="#f3682b" />
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 20 }}>
+      {foodBuildings.length > 0 ? (
+        foodBuildings.map((item) => (
+          <BuildingCard
+            key={item._id}
+            item={item}
+            isExpanded={expandedCardId === item.id}
+            onToggleExpand={() =>
+              setExpandedCardId(expandedCardId === item.id ? null : item.id)
+            }
+            onNavigate={() => handleNavigate(item.name)} // ✅ Pass to DirectionsScreen
+          />
+        ))
+      ) : (
+        <Text style={{ textAlign: 'center', marginTop: 30, color: '#666' }}>
+          No admin buildings found.
+        </Text>
+      )}
+    </ScrollView>
   );
 }

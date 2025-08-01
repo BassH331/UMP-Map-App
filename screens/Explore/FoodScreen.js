@@ -7,7 +7,6 @@ import useBuildings from '../../hooks/useBuildings';
 export default function FoodScreen() {
   const [expandedCardId, setExpandedCardId] = useState(null);
   const { buildings, loading } = useBuildings();
-  console.log('📦 All buildings from backend:', buildings);
 
   const navigation = useNavigation();
 
@@ -43,7 +42,7 @@ export default function FoodScreen() {
       {foodBuildings.length > 0 ? (
         foodBuildings.map((item) => (
           <BuildingCard
-            key={item.id}
+            key={item._id}
             item={item}
             isExpanded={expandedCardId === item.id}
             onToggleExpand={() =>
