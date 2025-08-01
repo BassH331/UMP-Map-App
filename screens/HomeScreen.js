@@ -147,29 +147,22 @@ const panResponder = useRef(
 
   // HTML for Leaflet map
   const mapHtml = `
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <title>Map</title>
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-        <style>
-          #map { height: 100%; width: 100%; }
-          html, body { margin: 0; padding: 0; height: 100%; }
-        </style>
-      </head>
-      <body>
-        <div id="map"></div>
-        <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-        <script>
-          var map = L.map('map').setView([-26.2041, 28.0473], 13); // Johannesburg
-          L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          }).addTo(map);
-        </script>
-      </body>
-    </html>
-  `;
+  <!DOCTYPE html>
+  <html>
+    <head>
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <style> html, body { margin: 0; padding: 0; height: 100%; } iframe { width: 100%; height: 100%; border: 0; } </style>
+    </head>
+    <body>
+      <iframe
+        loading="lazy"
+        allowfullscreen
+        src="https://www.google.com/maps?q=-25.4574,30.9998&hl=en&z=17&output=embed">
+      </iframe>
+    </body>
+  </html>
+`;
+
 
   return (
     <View style={styles.container}>

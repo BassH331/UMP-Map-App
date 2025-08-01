@@ -1,7 +1,12 @@
 import React from 'react';
 import { View, Text, Image, StyleSheet, TouchableOpacity } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+
 
 export default function BuildingCard({ item, isExpanded, onToggleExpand }) {
+
+  const navigation = useNavigation();
+
   return (
     <View key={item.id} style={styles.card}>
       <Image
@@ -27,7 +32,9 @@ export default function BuildingCard({ item, isExpanded, onToggleExpand }) {
               {isExpanded ? 'Hide' : 'View'}
             </Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.navigateButton}>
+          <TouchableOpacity style={
+            styles.navigateButton
+            } onPress={() => navigation.navigate('Directions', { destination: { name: item.name } })}>
             <Text style={styles.navigateButtonText}>Navigate</Text>
           </TouchableOpacity>
         </View>
