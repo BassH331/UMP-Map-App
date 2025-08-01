@@ -17,7 +17,7 @@ import { Button } from '@rneui/base';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { getSearchText, subscribeToSearch } from '../utils/searchStore';
-import BuildingCard from '../Campus_img/BuildingCard';
+import BuildingCard from '../components/BuildingCard';
 import useBuildings from '../hooks/useBuildings';
 
 export default function HomeScreen() {
