@@ -48,5 +48,4 @@ function RootStack() {
     </Stack.Navigator>
   );
 }
-
 export default RootStack;

@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "UMP Map App",
+    "slug": "ump-map-app",
+    "android": {
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyCX27fC4MFFOqMbIfIlRSXNKaJTiDsdJ1A"
+        }
+      },
+      "package": "com.anonymous.umpmapapp"
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Allow $(PRODUCT_NAME) to use your location."
+        }
+      ]
+    ]
+  }
+}

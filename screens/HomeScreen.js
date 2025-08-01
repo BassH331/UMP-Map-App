@@ -1,515 +1,617 @@
-import React, { useState, useRef, useEffect } from 'react';
+// screens/HomeScreen.js
+import React, { useState, useEffect } from 'react';
 import {
-  View,
   StyleSheet,
-  ScrollView,
+  View,
+  Alert,
   TouchableOpacity,
-  Image,
-  Animated,
-  Platform,
-  useWindowDimensions,
   Text,
-  PanResponder,
+  ScrollView,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import WebView from 'react-native-webview';
-import { Button } from '@rneui/base';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
-import { getSearchText, subscribeToSearch } from '../utils/searchStore';
-import BuildingCard from '../components/BuildingCard';
-import useBuildings from '../hooks/useBuildings';
+import * as Location from 'expo-location';
+import MapView, { Marker, Polyline } from 'react-native-maps';
+import { useSearch } from '../navigation/drawer_nav';
+import { useNavigation, useRoute } from '@react-navigation/native';
+
+// List of venues
+const venues = [
+  { name: "Building 5 (Old ICT Lab, Lecture Halls)", coords: { lat: -25.435601, lng: 30.982769 } },
+  { name: "Building 5 ICT Computer Lab (Lab 001 & 002)", coords: { lat: -25.435568, lng: 30.982325 } },
+  { name: "Building 5 Old Admin Building", coords: { lat: -25.435978, lng: 30.983072 } },
+  { name: "UMP Cafeteria", coords: { lat: -25.435989, lng: 30.982469 } },
+  { name: "Building 4 Auditorium", coords: { lat: -25.436269, lng: 30.9831 } },
+  { name: "Building 9 (Auditoria 1–4 & 13–16)", coords: { lat: -25.436343, lng: 30.983514 } },
+  { name: "Building 9 (Auditoria 5–7)", coords: { lat: -25.436493, lng: 30.983923 } },
+  { name: "Building 9 (Auditoria 8–12 & 16–17)", coords: { lat: -25.436321, lng: 30.984832 } },
+  { name: "Hospitality Building & Tfokomela Hotel", coords: { lat: -25.436213, lng: 30.985608 } },
+  { name: "Onderberg Mens Residence", coords: { lat: -25.435907, lng: 30.980848 } },
+  { name: "Letaba Mens Residence", coords: { lat: -25.436003, lng: 30.980476 } },
+  { name: "Loskop Ladies Residence", coords: { lat: -25.436491, lng: 30.981479 } },
+  { name: "Deekap Ladies Residence", coords: { lat: -25.436202, lng: 30.981354 } },
+  { name: "Parking Lot", coords: { lat: -25.436626, lng: 30.981889 } },
+  { name: "Block A", coords: { lat: -25.43653, lng: 30.981015 } },
+  { name: "Block E", coords: { lat: -25.436787, lng: 30.981164 } },
+  { name: "Block D", coords: { lat: -25.436646, lng: 30.980891 } },
+  { name: "Block C", coords: { lat: -25.436718, lng: 30.981463 } },
+  { name: "Building 10 West", coords: { lat: -25.437074056282512, lng: 30.98392136321546 } },
+  { name: "UPTOWN Residence", coords: { lat: -25.435930777617155, lng: 30.98167903641747 } },
+  { name: "Building 6 Library, IT Platform and Auditorium", coords: { lat: -25.435746689360247, lng: 30.978041960893464 } },
+  { name: "Building 6 TuckShop", coords: { lat: -25.435523845304466, lng: 30.97829945296596 } },
+  { name: "Building 6 Physics Laboratory", coords: { lat: -25.43533006752959, lng: 30.978471114347627 } },
+  { name: "Building 6 Engineering Laboratory", coords: { lat: -25.434981266749375, lng: 30.978363825984086 } },
+  { name: "Building 6 Chemistry Laboratory", coords: { lat: -25.435107222703174, lng: 30.978020503220755 } },
+  { name: "Building 6 - Undergraduate Science Laboratories and Teaching Venues", coords: { lat: -25.435417267566862, lng: 30.977612807439307 } },
+  { name: "Building 12 Offices and Research Laboratories", coords: { lat: -25.434758421277753, lng: 30.97752697674847 } },
+  { name: "Building 12 Offices and Research Laboratories", coords: { lat: -25.435310689734962, lng: 30.977151467476084 } },
+  { name: "Irrigation Laboratory", coords: { lat: -25.43966664285596, lng: 30.980649068127487 } },
+  { name: "Offices", coords: { lat: -25.440218888811366, lng: 30.98220474939882 } },
+  { name: "Agricultural Sciences Building", coords: { lat: -25.43966664285596, lng: 30.980649068127487 } },
+];
 
 export default function HomeScreen() {
+  const { searchQuery, setSearchQuery } = useSearch();
+  const navigation = useNavigation();
+  const route = useRoute(); // ✅ MOVED INSIDE THE COMPONENT
+  
+  const [region, setRegion] = useState({
+    latitude: -25.43652,
+    longitude: 30.9818,
+    latitudeDelta: 0.001,
+    longitudeDelta: 0.001,
+  });
+  const [userLocation, setUserLocation] = useState(null);
+  const [routeCoordinates, setRouteCoordinates] = useState([]);
+  const [selectedVenue, setSelectedVenue] = useState(null);
+  const [searchResults, setSearchResults] = useState([]);
+  const [showSearchResults, setShowSearchResults] = useState(false);
+  const [locationWatcher, setLocationWatcher] = useState(null);
+  const [isNavigating, setIsNavigating] = useState(false);
+  const [currentSpeed, setCurrentSpeed] = useState(0);
+  const [distanceToDestination, setDistanceToDestination] = useState(null);
 
-const panY = useRef(new Animated.Value(0)).current;
-const translateY = panY; // Use panY directly
+  // ✅ Handle navigation from Education screen
+  useEffect(() => {
+    if (route.params?.startNavigation && route.params?.selectedVenue) {
+      const venue = route.params.selectedVenue;
+      startNavigation(venue);
+      
+      // Clear the params to prevent re-triggering
+      navigation.setParams({
+        startNavigation: null,
+        selectedVenue: null
+      });
+    }
+  }, [route.params]);
 
-const [isSheetExpanded, setIsSheetExpanded] = useState(false); // Add this at top
-
-const panResponder = useRef(
-  PanResponder.create({
-    onMoveShouldSetPanResponder: (_, gestureState) => {
-      return Math.abs(gestureState.dy) > 10;
-    },
-    onPanResponderMove: Animated.event(
-      [null, { dy: panY }],
-      { useNativeDriver: false }
-    ),
-    onPanResponderRelease: (_, gestureState) => {
-      if (gestureState.dy > 100) {
-        // Swipe down – collapse sheet
-        Animated.timing(panY, {
-          toValue: 300,
-          duration: 300,
-          useNativeDriver: false,
-        }).start(() => setIsSheetExpanded(false));
-      } else {
-        // Swipe up – expand sheet
-        Animated.timing(panY, {
-          toValue: 0,
-          duration: 300,
-          useNativeDriver: false,
-        }).start(() => setIsSheetExpanded(true));
+  // Request location permission and start tracking
+  useEffect(() => {
+    (async () => {
+      let { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Denied', 'Location access was denied. Enable it in settings.');
+        return;
       }
-    },
-  })
-).current;
 
+      try {
+        let location = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.BestForNavigation,
+          distanceInterval: 1,
+        });
 
-  const [expandedCardId, setExpandedCardId] = useState(null);
-  const [expandedCardIds, setExpandedCardIds] = useState([]);
+        const { latitude, longitude } = location.coords;
+        const locationData = { latitude, longitude };
+        setUserLocation(locationData);
+        setRegion({ latitude, longitude, latitudeDelta: 0.002, longitudeDelta: 0.002 });
 
-  const [searchText, setSearchText] = React.useState(getSearchText());
+        const watcher = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.BestForNavigation,
+            timeInterval: 1000,
+            distanceInterval: 1,
+          },
+          (newLocation) => {
+            const { latitude: newLat, longitude: newLng, speed } = newLocation.coords;
+            const newLocationData = { latitude: newLat, longitude: newLng };
 
-  React.useEffect(() => {
-    const unsubscribe = subscribeToSearch(setSearchText);
-    return () => unsubscribe();
-  }, []);
+            setUserLocation(newLocationData);
+            setCurrentSpeed(speed ? Math.round(speed * 3.6) : 0);
+
+            if (selectedVenue && isNavigating) {
+              updateNavigationInfo(newLocationData);
+              setRegion(prevRegion => ({
+                ...prevRegion,
+                latitude: newLat,
+                longitude: newLng,
+              }));
+            }
+          }
+        );
+        setLocationWatcher(watcher);
+      } catch (error) {
+        console.log('Location error:', error);
+        Alert.alert('Location Error', 'Could not get your location.');
+      }
+    })();
+
+    return () => {
+      if (locationWatcher) {
+        locationWatcher.remove();
+      }
+    };
+  }, [selectedVenue, isNavigating]);
 
   useEffect(() => {
-  if (searchText.length > 0) {
-    // Expand all cards when searching and show the bottom sheet
-    setExpandedCardIds(filteredBuildings.map(b => b.id));
-    // Expand the bottom sheet
-    Animated.timing(panY, {
-      toValue: 0,
-      duration: 300,
-      useNativeDriver: false,
-    }).start(() => setIsSheetExpanded(true));
-  } else {
-    // Collapse all cards and hide the bottom sheet when search is empty
-    setExpandedCardIds([]);
-    // Collapse the bottom sheet
-    Animated.timing(panY, {
-      toValue: 300,
-      duration: 300,
-      useNativeDriver: false,
-    }).start(() => setIsSheetExpanded(false));
-  }
-}, [searchText, filteredBuildings]); // Add filteredBuildings to dependencies
+    if (searchQuery.trim() === '') {
+      setSearchResults([]);
+      setShowSearchResults(false);
+      return;
+    }
+    const filtered = venues.filter(venue =>
+      venue.name.toLowerCase().includes(searchQuery.toLowerCase())
+    );
+    setSearchResults(filtered);
+    setShowSearchResults(true);
+  }, [searchQuery]);
 
-  const { buildings, loading } = useBuildings();
+  const clearSearch = () => {
+    setSearchQuery('');
+    setSearchResults([]);
+    setShowSearchResults(false);
+  };
 
-  const filteredBuildings = buildings.filter((b) =>
-    b.name.toLowerCase().includes(searchText.toLowerCase())
-  );
+  const getRoute = async (destination) => {
+    if (!userLocation) {
+      Alert.alert('Error', 'User location not available');
+      return;
+    }
+    try {
+      const API_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjY3MjZjZDdkY2M3ZjQ1ODViNGM5MzU2YTFlODk2NWM4IiwiaCI6Im11cm11cjY0In0=';
+      const response = await fetch(
+        `https://api.openrouteservice.org/v2/directions/foot-walking?api_key=${API_KEY}&start=${userLocation.longitude},${userLocation.latitude}&end=${destination.lng},${destination.lat}`
+      );
+      const data = await response.json();
+      if (data.features && data.features[0]) {
+        const coordinates = data.features[0].geometry.coordinates.map(coord => ({
+          latitude: coord[1],
+          longitude: coord[0],
+        }));
+        setRouteCoordinates(coordinates);
+      }
+    } catch (error) {
+      console.log('Route error:', error);
+      drawStraightLine(destination);
+    }
+  };
 
-  const { width: screenWidth } = useWindowDimensions(); // Get the current screen width
+  const drawStraightLine = (destination) => {
+    if (!userLocation) return;
+    setRouteCoordinates([
+      { latitude: userLocation.latitude, longitude: userLocation.longitude },
+      { latitude: destination.lat, longitude: destination.lng },
+    ]);
+  };
 
-  //Define how the suggestion box should change accroding to the size of the screen
-  if (screenWidth < 400) {
-    // Small screens (e.g., iPhone SE, older Android phones)
-    boxWidth = '95%'; // Take up 95% of the screen width
-  } else if (screenWidth >= 400 && screenWidth < 768) {
-    // Normal/medium screens (e.g., most iPhones, standard Android phones)
-    boxWidth = '90%'; // Take up 90% of the screen width
-  } else if (screenWidth >= 768 && screenWidth < 1024) {
-    // Tablet-like screens (e.g., smaller iPads, larger Android tablets)
-    boxWidth = '70%'; // Take up 70%
-  } else {
-    // Large screens (e.g., larger iPads, foldable devices unfolded, web view on desktop)
-    boxWidth = 600; // You can also set a fixed maximum width for very large screens
-                     // Or '50%' if you want it to scale more
-  }
+  const calculateDistance = (lat1, lon1, lat2, lon2) => {
+    const R = 6371;
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    const d = R * c * 1000;
+    return Math.round(d);
+  };
 
-  const textColor = Platform.OS === 'ios' ? 'white' : '#f3682b';
-  const shakeAnim = React.useRef(new Animated.Value(0)).current;
+  const handleVenueSelect = (venue) => {
+    startNavigation(venue);
+  };
 
-  React.useEffect(() => {
-    const shake = () => {
-      Animated.sequence([
-        Animated.timing(shakeAnim, {
-          toValue: 5,
-          duration: 50,
-          useNativeDriver: true,
-        }),
-        Animated.timing(shakeAnim, {
-          toValue: -5,
-          duration: 50,
-          useNativeDriver: true,
-        }),
-        Animated.timing(shakeAnim, {
-          toValue: 0,
-          duration: 50,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    };
+  const updateNavigationInfo = (currentLocation) => {
+    if (!selectedVenue) return;
+    const distance = calculateDistance(
+      currentLocation.latitude,
+      currentLocation.longitude,
+      selectedVenue.coords.lat,
+      selectedVenue.coords.lng
+    );
+    setDistanceToDestination(distance);
 
-    // Call `shake()` every 3 seconds
-    const interval = setInterval(shake, 3000); // ⬅️ Change this for different intervals
+    if (distance <= 10) {
+      setIsNavigating(false);
+      Alert.alert(
+        '🎉 Destination Reached!',
+        `You have arrived at ${selectedVenue.name}`,
+        [{ text: 'OK', onPress: () => {
+          setSelectedVenue(null);
+          setRouteCoordinates([]);
+          setDistanceToDestination(null);
+        }}]
+      );
+    }
+  };
 
-    return () => clearInterval(interval); // Clean up on unmount
-  }, []);
+  const startNavigation = (venue) => {
+    setSelectedVenue(venue);
+    setIsNavigating(true);
+    setShowSearchResults(false);
+    clearSearch();
+    getRoute(venue.coords);
+    Alert.alert(
+      '🚀 Navigation Started',
+      `Real-time navigation to ${venue.name} has started.`,
+      [{ text: 'OK' }]
+    );
+  };
 
-  const navigation = useNavigation();
+  const stopNavigation = () => {
+    setIsNavigating(false);
+    setSelectedVenue(null);
+    setRouteCoordinates([]);
+    setDistanceToDestination(null);
+    Alert.alert('Navigation Stopped', 'You have stopped navigation.');
+  };
 
-  // HTML for Leaflet map
-  const mapHtml = `
-  <!DOCTYPE html>
-  <html>
-    <head>
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <style> html, body { margin: 0; padding: 0; height: 100%; } iframe { width: 100%; height: 100%; border: 0; } </style>
-    </head>
-    <body>
-      <iframe
-        loading="lazy"
-        allowfullscreen
-        src="https://www.google.com/maps?q=-25.4574,30.9998&hl=en&z=17&output=embed">
-      </iframe>
-    </body>
-  </html>
-`;
-
+  const handleCategoryPress = (screenName) => {
+    navigation.navigate(screenName);
+  };
 
   return (
     <View style={styles.container}>
-    
-      <ScrollView
-        horizontal={true}
-        showsHorizontalScrollIndicator={false}
-        style={styles.scrollView}>
-        <View style={[styles.suggestionBox, { minWidth: screenWidth }]}>
-          <View style={[styles.buttonContainer, { marginHorizontal: 15}]}>
-            <Button
-              onPress={() => navigation.navigate('Food')}
-              title="Food"
-              color={textColor}
-              ViewComponent={LinearGradient} // Don't forget this!
-              linearGradientProps={{
-                colors: ["darkblue", "turquoise"],
-                start: { x: 0.5, y: 0.5 },
-                end: { x: 1, y: 0.5 },
-              }}
-              Linear Gradient
-            >
-              <Ionicons name="fast-food-outline" size={24} color="white" paddingHorizontal={5}/>Food
-            </Button>
-          </View>
-          <View style={[styles.buttonContainer, { marginHorizontal: 15}]}>
-            <Button
-              onPress={() => navigation.navigate('Admin')}
-              title="Admin"
-              color={textColor}
-              ViewComponent={LinearGradient} // Don't forget this!
-              linearGradientProps={{
-                colors: ["darkblue", "turquoise"],
-                start: { x: 0.5, y: 0.5 },
-                end: { x: 1, y: 0.5 },
-              }}
-              Linear Gradient
-            >
-              <Ionicons name="business-outline" size={24} color="white" paddingHorizontal={5}/>Admin
-            </Button>
-          </View>
-          <View style={[styles.buttonContainer, { marginHorizontal: 15 }]}>
-            <Button
-              onPress={() => navigation.navigate('Education')}
-              title="Lecture Halls"
-              color={textColor}
-              ViewComponent={LinearGradient} // Don't forget this!
-              linearGradientProps={{
-                colors: ["darkblue", "turquoise"],
-                start: { x: 0.5, y: 0.5 },
-                end: { x: 1, y: 0.5 },
-              }}
-              Linear Gradient
-            >
-              <Ionicons name="book-outline" size={24} color="white" paddingHorizontal={5}/>Lecture Venues
-            </Button>
-          </View>
-          <View style={[styles.buttonContainer, { marginHorizontal: 15 }]}>
-            <Button
-              onPress={() => navigation.navigate('Libraries')}
-              title="Libraries"
-              color={textColor}
-              ViewComponent={LinearGradient} // Don't forget this!
-              linearGradientProps={{
-                colors: ["darkblue", "turquoise"],
-                start: { x: 0.5, y: 0.5 },
-                end: { x: 1, y: 0.5 },
-              }}
-              Linear Gradient
-            >
-              <Ionicons name="library-outline" size={24} color="white" paddingHorizontal={5}/>Libraries
-            </Button>
-          </View>
-          <View style={[styles.buttonContainer, { marginHorizontal: 15 }]}>
-            <Button
-              onPress={() => navigation.navigate('ComputerLabs')}
-              title="Computer Labs"
-              color={textColor}
-              ViewComponent={LinearGradient} // Don't forget this!
-              linearGradientProps={{
-                colors: ["darkblue", "turquoise"],
-                start: { x: 0.5, y: 0.5 },
-                end: { x: 1, y: 0.5 },
-              }}
-              Linear Gradient
-            >
-              <Ionicons name="desktop-outline" size={24} color="white" paddingHorizontal={5}/       >Computer Labs
-            </Button>
-          </View>
-          <View style={[styles.buttonContainer, { marginHorizontal: 15 }]}>
-            <Button
-              onPress={() => navigation.navigate('ParkingBay')}
-              title="Parking"
-              color={textColor}
-              ViewComponent={LinearGradient} // Don't forget this!
-              linearGradientProps={{
-                colors: ["darkblue", "turquoise"],
-                start: { x: 0.5, y: 0.5 },
-                end: { x: 1, y: 0.5 },
-              }}
-              Linear Gradient
-            >
-              <Ionicons name="car-sport-outline" size={24} color="white" paddingHorizontal={5}/>Parking
-            </Button>
-          </View>
-          <View style={[styles.buttonContainer, { marginHorizontal: 15 }]}>
-            <Button
-              onPress={() => navigation.navigate('Residence')}
-              title="Residencies"
-              color={textColor}
-              ViewComponent={LinearGradient} // Don't forget this!
-              linearGradientProps={{
-                colors: ["darkblue", "turquoise"],
-                start: { x: 0.5, y: 0.5 },
-                end: { x: 1, y: 0.5 },
-              }}
-              Linear Gradient
-            >
-              <Ionicons name="home-outline" size={24} color="white" paddingHorizontal={5}/>Residencies
-            </Button>
-          </View>
-          <View style={[styles.buttonContainer, { marginHorizontal: 15 }]}>
-          </View>
-        </View>
-      </ScrollView>
-      <View style={styles.mapContainer}>
-        <WebView
-          originWhitelist={['*']}
-          source={{ html: mapHtml }}
-          style={styles.webView}
-        />
-        {/* Location Image 
-        <Animated.View
-          style={[
-            styles.locationImageContainer,
-            {
-              transform: [
-                { translateX: -15 },
-                { translateY: -15 },
-                { translateX: shakeAnim },
-              ],
-            },
-          ]}>
-          <TouchableOpacity>
-            <Image
-              source={require('../assets/location.png')}
-              style={styles.locationImage}
-              resizeMode="contain"
-            />
+      {/* 🗺️ Map View - MOVED FIRST to be behind other elements */}
+      <MapView
+        style={styles.map}
+        region={region}
+        showsUserLocation={true}
+        followUserLocation={isNavigating}
+        showsMyLocationButton={true}
+        minZoomLevel={14}
+        maxZoomLevel={20}
+        mapType="satellite"
+      >
+        {venues.map((venue, index) => (
+          <Marker
+            key={index}
+            coordinate={{
+              latitude: venue.coords.lat,
+              longitude: venue.coords.lng,
+            }}
+            title={venue.name}
+            description="Tap to start real-time navigation"
+            pinColor={selectedVenue?.name === venue.name ? 'red' : 'blue'}
+            onCalloutPress={() => handleVenueSelect(venue)}
+          />
+        ))}
+        {routeCoordinates.length > 0 && (
+          <Polyline
+            coordinates={routeCoordinates}
+            strokeColor="#FF0000"
+            strokeWidth={4}
+            lineDashPattern={[5, 5]}
+          />
+        )}
+      </MapView>
+
+      {/* 🔝 SCROLLABLE CATEGORY BAR - Now positioned absolutely on top */}
+      <View style={styles.categoryContainer}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.categoryScrollContent}
+        >
+          <TouchableOpacity
+            style={styles.categoryButton}
+            onPress={() => handleCategoryPress('Food')}
+          >
+            <Text style={styles.categoryButtonText}>🍽️ Food</Text>
           </TouchableOpacity>
-        </Animated.View>*/}
+          <TouchableOpacity
+            style={styles.categoryButton}
+            onPress={() => handleCategoryPress('Admin')}
+          >
+            <Text style={styles.categoryButtonText}>🏢 Admin</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.categoryButton}
+            onPress={() => handleCategoryPress('Education')}
+          >
+            <Text style={styles.categoryButtonText}>🎓 Lecture Venues</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.categoryButton}
+            onPress={() => handleCategoryPress('Libraries')}
+          >
+            <Text style={styles.categoryButtonText}>📚 Libraries</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.categoryButton}
+            onPress={() => handleCategoryPress('ComputerLabs')}
+          >
+            <Text style={styles.categoryButtonText}>💻 Computer Labs</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.categoryButton}
+            onPress={() => handleCategoryPress('ParkingBay')}
+          >
+            <Text style={styles.categoryButtonText}>🚗 Parking</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.categoryButton}
+            onPress={() => handleCategoryPress('Residence')}
+          >
+            <Text style={styles.categoryButtonText}>Residence</Text>
+          </TouchableOpacity>
+        </ScrollView>
       </View>
+
+      {/* 🔍 Search Results */}
+      {showSearchResults && searchResults.length > 0 && (
+        <View style={styles.searchResults}>
+          <ScrollView>
+            <Text style={styles.searchResultsHeader}>Search Results:</Text>
+            {searchResults.map((venue, index) => (
+              <View key={index} style={styles.searchResultContainer}>
+                <TouchableOpacity
+                  style={styles.searchResultItem}
+                  onPress={() => handleVenueSelect(venue)}
+                >
+                  <Text style={styles.searchResultName}>{venue.name}</Text>
+                  {userLocation && (
+                    <Text style={styles.searchResultDistance}>
+                      {calculateDistance(
+                        userLocation.latitude,
+                        userLocation.longitude,
+                        venue.coords.lat,
+                        venue.coords.lng
+                      )}m away
+                    </Text>
+                  )}
+                  <Text style={styles.navigateHint}>Tap to start real-time navigation</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+
+      {showSearchResults && searchResults.length === 0 && searchQuery.trim() !== '' && (
+        <View style={styles.searchResults}>
+          <Text style={styles.noResultsText}>No buildings found matching "{searchQuery}"</Text>
+          <TouchableOpacity onPress={clearSearch} style={styles.clearSearchButton}>
+            <Text style={styles.clearSearchText}>Clear Search</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* 🧭 Navigation Info Panel */}
+      {selectedVenue && isNavigating && (
+        <View style={styles.navigationInfo}>
+          <Text style={styles.navigationTitle}>🧭 Navigating to:</Text>
+          <Text style={styles.destinationText}>{selectedVenue.name}</Text>
+          <View style={styles.navigationStats}>
+            <View style={styles.statItem}>
+              <Text style={styles.statLabel}>Distance</Text>
+              <Text style={styles.statValue}>
+                {distanceToDestination ? `${distanceToDestination}m` : 'Calculating...'}
+              </Text>
+            </View>
+            <View style={styles.statItem}>
+              <Text style={styles.statLabel}>Speed</Text>
+              <Text style={styles.statValue}>{currentSpeed} km/h</Text>
+            </View>
+          </View>
+          <TouchableOpacity
+            style={styles.stopNavigationButton}
+            onPress={stopNavigation}
+          >
+            <Text style={styles.stopNavigationText}>Stop Navigation</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* 🔴 Real-time GPS Indicator */}
+      {isNavigating && (
+        <View style={styles.realTimeStatus}>
+          <Text style={styles.realTimeText}>🔴 LIVE GPS Tracking</Text>
+        </View>
+      )}
     </View>
   );
 }
 
+// ✅ Updated Styles with proper layering
 const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  suggestionBox: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    backgroundColor: 'transparent',
-    paddingVertical: 10,
-    padding: 10,
-    maxWidth: 1900
-  },
-  buttonContainer: {
-    flexDirection: 'row',
-    elevation: 10
-  },
-  scrollView: {
-    flexGrow: 0,
-  },
-  mapContainer: {
-    flex: 1,
-    position: 'relative',
-  },
-  webView: {
-    flex: 1,
-    height: 300, // Adjust height as needed
-  },
-  locationImageContainer: {
+  map: {
     position: 'absolute',
-    top: '80%',
-    left: '80%',
-    transform: [{ translateX: -15 }, { translateY: -15 }], // Center the image
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 1, // Lower z-index so other elements appear on top
   },
-  locationImage: {
-    width: 60,
-    height: 60,
-    elevation: 10,
-  },
-  cardContainer: {
+  categoryContainer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: 'rgba(255, 255, 255, 0.95)',
     paddingVertical: 10,
-    paddingHorizontal: 16,
-  },
-  card: {
-    backgroundColor: '#fff',
-    borderRadius: 16,
-    marginBottom: 20,
-    overflow: 'hidden',
+    paddingHorizontal: 5,
+    zIndex: 1000, // Very high z-index to ensure visibility
+    elevation: 10, // High elevation for Android
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(0, 0, 0, 0.1)',
   },
-  image: {
-    width: '100%',
-    height: 180,
-    resizeMode: 'cover',
+  categoryScrollContent: {
+    flexDirection: 'row',
+    paddingHorizontal: 5,
   },
-  cardContent: {
-    padding: 12,
+  categoryButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 20,
+    backgroundColor: '#007AFF',
+    marginHorizontal: 6,
+    minWidth: 100,
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.2,
+    shadowRadius: 2,
+    elevation: 3,
   },
-  buildingName: {
+  categoryButtonText: {
+    color: '#fff',
+    fontWeight: 'bold',
+    fontSize: 13,
+  },
+  searchResults: {
+    position: 'absolute',
+    top: 80, // Adjusted to account for category bar
+    left: 20,
+    right: 20,
+    backgroundColor: 'white',
+    borderRadius: 10,
+    maxHeight: 400,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+    elevation: 8,
+    zIndex: 999,
+  },
+  searchResultsHeader: {
     fontSize: 18,
-    fontWeight: '700',
-    color: '#003366',
-    marginBottom: 4,
+    fontWeight: 'bold',
+    padding: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: '#eee',
+    color: '#333',
   },
-  buildingType: {
+  searchResultContainer: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#eee',
+  },
+  searchResultItem: {
+    padding: 15,
+  },
+  searchResultName: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#333',
+  },
+  searchResultDistance: {
     fontSize: 14,
     color: '#666',
-    marginBottom: 6,
+    marginTop: 5,
   },
-  buildingDistance: {
-    fontSize: 13,
-    color: '#1E90FF',
-    marginBottom: 10,
+  navigateHint: {
+    fontSize: 12,
+    color: '#007AFF',
+    marginTop: 3,
+    fontStyle: 'italic',
   },
-  navigateButton: {
-    backgroundColor: '#1E90FF',
-    paddingVertical: 10,
-    borderRadius: 10,
+  noResultsText: {
+    padding: 20,
+    textAlign: 'center',
+    color: '#666',
+    fontSize: 16,
+  },
+  clearSearchButton: {
+    backgroundColor: '#007AFF',
+    marginHorizontal: 20,
+    marginBottom: 15,
+    padding: 10,
+    borderRadius: 8,
+  },
+  clearSearchText: {
+    color: 'white',
+    textAlign: 'center',
+    fontWeight: 'bold',
+  },
+  navigationInfo: {
+    position: 'absolute',
+    bottom: 50,
+    left: 20,
+    right: 20,
+    backgroundColor: 'rgba(0, 0, 0, 0.9)',
+    padding: 20,
+    borderRadius: 15,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 5,
+    elevation: 8,
+    zIndex: 998,
+  },
+  navigationTitle: {
+    color: '#4CAF50',
+    fontSize: 16,
+    fontWeight: 'bold',
+    marginBottom: 5,
+  },
+  destinationText: {
+    color: 'white',
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 15,
+  },
+  navigationStats: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: 15,
+  },
+  statItem: {
     alignItems: 'center',
   },
-  navigateButtonText: {
-    color: '#fff',
-    fontWeight: '600',
-    fontSize: 15,
+  statLabel: {
+    color: '#AAA',
+    fontSize: 12,
   },
-  noResult: {
-    marginTop: 20,
+  statValue: {
+    color: 'white',
     fontSize: 16,
-    color: '#999',
-    textAlign: 'center',
+    fontWeight: 'bold',
+    marginTop: 2,
   },
-  expandedContent: {
-  marginTop: 10,
-  padding: 10,
-  backgroundColor: '#F0F8FF',
-  borderRadius: 8,
-},
-
-detailText: {
-  fontSize: 13,
-  color: '#333',
-  marginBottom: 4,
-},
-
-buttonRow: {
-  flexDirection: 'row',
-  justifyContent: 'space-between',
-  marginTop: 12,
-},
-
-viewButton: {
-  backgroundColor: '#E6F0FA',
-  paddingVertical: 10,
-  paddingHorizontal: 20,
-  borderRadius: 10,
-},
-
-viewButtonText: {
-  color: '#1E90FF',
-  fontWeight: '600',
-},
-
-navigateButton: {
-  backgroundColor: '#1E90FF',
-  paddingVertical: 10,
-  paddingHorizontal: 20,
-  borderRadius: 10,
-},
-
-navigateButtonText: {
-  color: '#fff',
-  fontWeight: '600',
-},
-bottomSheet: {
-  position: 'absolute',
-  left: 0,
-  right: 0,
-  bottom: 0,
-  top: '35%', // Initial height
-  backgroundColor: 'white',
-  borderTopLeftRadius: 20,
-  borderTopRightRadius: 20,
-  paddingTop: 10,
-  elevation: 12,
-  shadowColor: '#000',
-  shadowOffset: { width: 0, height: -3 },
-  shadowOpacity: 0.1,
-  shadowRadius: 6,
-},
-
-dragHandle: {
-  width: 60,
-  height: 6,
-  borderRadius: 3,
-  backgroundColor: '#ccc',
-  alignSelf: 'center',
-  marginBottom: 8,
-},
-arrowTouchable: {
-    alignSelf: 'center',      // Center horizontally inside the bottom sheet
-    padding: 10,              // Make the touch area bigger for easier tapping
-    marginBottom: 8,          // Some space below the arrow
-    backgroundColor: '#f0f0f0', // Light background so the arrow stands out (optional)
-    borderRadius: 20,         // Rounded edges to look like a pill shape
-    width: 50,                // Width to create a visible tappable area
-    height: 40,               // Height for comfortable tap target
-    justifyContent: 'center', // Center the icon vertically
-    shadowColor: '#000',      // Add subtle shadow for depth (optional)
+  stopNavigationButton: {
+    backgroundColor: '#FF4444',
+    padding: 12,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  stopNavigationText: {
+    color: 'white',
+    fontWeight: 'bold',
+    fontSize: 14,
+  },
+  realTimeStatus: {
+    position: 'absolute',
+    top: 90, // Adjusted to account for category bar
+    left: 20,
+    backgroundColor: 'rgba(255, 0, 0, 0.9)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
+    shadowOpacity: 0.3,
     shadowRadius: 3,
-    elevation: 3,             // For Android shadow
+    elevation: 6,
+    zIndex: 997,
   },
-
-  arrowIcon: {
-    alignSelf: 'center',
+  realTimeText: {
+    color: 'white',
+    fontWeight: 'bold',
+    fontSize: 12,
   },
-  sheetHeader: {
-  fontSize: 20,
-  fontWeight: '700',
-  color: '#003366',
-  textAlign: 'center',
-  marginBottom: 8,
-  marginTop: -5,
-  letterSpacing: 0.5,
-},
-sheetHeaderTouchable: {
-  paddingVertical: 10,
-  alignItems: 'center',
-}
 });
