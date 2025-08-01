@@ -284,7 +284,6 @@ const panResponder = useRef(
               <Ionicons name="home-outline" size={24} color="white" paddingHorizontal={5}/>Residencies
             </Button>
           </View>
-          
           <View style={[styles.buttonContainer, { marginHorizontal: 15 }]}>
           </View>
         </View>
@@ -316,99 +315,7 @@ const panResponder = useRef(
           </TouchableOpacity>
         </Animated.View>*/}
       </View>
-      <Animated.View
-  style={[
-    styles.bottomSheet,
-    {
-      transform: [{ translateY }],
-    },
-  ]}
-  {...panResponder.panHandlers}
-><TouchableOpacity
-  onPress={() => {
-    if (isSheetExpanded) {
-      // Collapse sheet
-      Animated.timing(panY, {
-        toValue: 300,
-        duration: 300,
-        useNativeDriver: false,
-      }).start(() => setIsSheetExpanded(false));
-    } else {
-      // Expand sheet
-      Animated.timing(panY, {
-        toValue: 0,
-        duration: 300,
-        useNativeDriver: false,
-      }).start(() => setIsSheetExpanded(true));
-    }
-  }}
-  style={styles.sheetHeaderTouchable}
->
-  <Text style={styles.sheetHeader}>Search Results</Text>
-</TouchableOpacity>
-<TouchableOpacity
-  onPress={() => {
-    if (isSheetExpanded) {
-      // Collapse sheet
-      Animated.timing(panY, {
-        toValue: 300,
-        duration: 300,
-        useNativeDriver: false,
-      }).start(() => setIsSheetExpanded(false));
-    } else {
-      // Expand sheet
-      Animated.timing(panY, {
-        toValue: 0,
-        duration: 300,
-        useNativeDriver: false,
-      }).start(() => setIsSheetExpanded(true));
-    }
-  }}
-  style={styles.arrowTouchable}
->
-  
-  <Ionicons
-    name={isSheetExpanded ? 'chevron-down-outline' : 'chevron-up-outline'}
-    size={28}
-    color="#999"
-    style={styles.arrowIcon}
-  />
-</TouchableOpacity>
-
-  
-      {searchText.length > 0 && (
-  
-
-<ScrollView contentContainerStyle={styles.cardContainer}>
-    {filteredBuildings.length > 0 ? (
-      filteredBuildings.map((item) => {
-        const isExpanded = expandedCardIds.includes(item.id);
-
-
-        return (
-          <BuildingCard
-            key={item.id || item.name}
-            item={item}
-            isExpanded={expandedCardIds.includes(item.id)}
-            onToggleExpand={() => {
-              if (expandedCardIds.includes(item.id)) {
-                setExpandedCardIds((prev) => prev.filter((id) => id !== item.id));
-              } else {
-                setExpandedCardIds((prev) => [...prev, item.id]);
-              }
-            }}
-          />
-
-        );
-      })
-    ) : (
-      <Text style={styles.noResult}>No results for "{searchText}"</Text>
-    )}
-  </ScrollView>
-  
-
-
-)}</Animated.View>
+      
       
     </View>
   );
