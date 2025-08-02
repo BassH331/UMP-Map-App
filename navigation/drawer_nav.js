@@ -19,6 +19,8 @@ import {
   DrawerItemList,
 } from '@react-navigation/drawer';
 import { Image } from 'react-native';
+import SettingsScreen from '../screens/SettingsScreen';
+import FavoritesScreen from '../screens/FavoritesScreen'; // Import FavoritesScreen
 
 // Create a context for search functionality
 const SearchContext = createContext();
@@ -165,23 +167,8 @@ function DrawerTabNavigator() {
         }}
       />
       <Drawer.Screen
-        name="Profile"
-        component={ProfileScreen}
-        options={{
-          drawerIcon: ({ focused, color, size }) => (
-            <View style={styles.drawerIcons}>
-              <Image
-                source={require('../assets/profile.png')}
-                style={{ width: 24, height: 24, tintColor: color }}
-                resizeMode="contain"
-              />
-            </View>
-          ),
-        }}
-      />
-      <Drawer.Screen
         name="Favorites"
-        component={ExploreScreen}
+        component={FavoritesScreen}
         options={{
           drawerIcon: ({ focused, color, size }) => (
             <View style={styles.drawerIcons}>
@@ -196,7 +183,7 @@ function DrawerTabNavigator() {
       />
       <Drawer.Screen
         name="Settings"
-        component={ExploreScreen}
+        component={SettingsScreen}
         options={{
           drawerIcon: ({ focused, color, size }) => (
             <View style={styles.drawerIcons}>
