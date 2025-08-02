@@ -11,7 +11,7 @@ export default function FavoritesScreen() {
 
   return (
     <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-      <Text>Settings Screen</Text>
+      <Text>Favorites Screen</Text>
     </View>
   );
 }
