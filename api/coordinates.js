@@ -7,3 +7,13 @@ export const fetchCoordinateByName = async (name) => {
   }
   return await response.json(); // Expecting { name, lat, lng }
 };
+
+// In coordinates.js
+export const fetchAllCoordinates = async () => {
+  const response = await fetch(`${BASE_URL}/api/coordinates`);
+  if (!response.ok) {
+    throw new Error('Failed to fetch all coordinates');
+  }
+  return await response.json(); // Expecting an array of buildings
+};
+

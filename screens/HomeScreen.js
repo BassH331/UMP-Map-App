@@ -12,46 +12,49 @@ import * as Location from 'expo-location';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { useSearch } from '../navigation/drawer_nav';
 import { useNavigation, useRoute } from '@react-navigation/native';
+import { fetchAllCoordinates } from '../api/coordinates.js'; // ✅ correct import
+import { fetchRouteByName } from '../api/routes';
+import { LOCAL_ROUTES } from '../data/routesData';
 
-// List of venues
-const venues = [
-  { name: "Building 5 (Old ICT Lab, Lecture Halls)", coords: { lat: -25.435601, lng: 30.982769 } },
-  { name: "Building 5 ICT Computer Lab (Lab 001 & 002)", coords: { lat: -25.435568, lng: 30.982325 } },
-  { name: "Building 5 Old Admin Building", coords: { lat: -25.435978, lng: 30.983072 } },
-  { name: "UMP Cafeteria", coords: { lat: -25.435989, lng: 30.982469 } },
-  { name: "Building 4 Auditorium", coords: { lat: -25.436269, lng: 30.9831 } },
-  { name: "Building 9 (Auditoria 1–4 & 13–16)", coords: { lat: -25.436343, lng: 30.983514 } },
-  { name: "Building 9 (Auditoria 5–7)", coords: { lat: -25.436493, lng: 30.983923 } },
-  { name: "Building 9 (Auditoria 8–12 & 16–17)", coords: { lat: -25.436321, lng: 30.984832 } },
-  { name: "Hospitality Building & Tfokomela Hotel", coords: { lat: -25.436213, lng: 30.985608 } },
-  { name: "Onderberg Mens Residence", coords: { lat: -25.435907, lng: 30.980848 } },
-  { name: "Letaba Mens Residence", coords: { lat: -25.436003, lng: 30.980476 } },
-  { name: "Loskop Ladies Residence", coords: { lat: -25.436491, lng: 30.981479 } },
-  { name: "Deekap Ladies Residence", coords: { lat: -25.436202, lng: 30.981354 } },
-  { name: "Parking Lot", coords: { lat: -25.436626, lng: 30.981889 } },
-  { name: "Block A", coords: { lat: -25.43653, lng: 30.981015 } },
-  { name: "Block E", coords: { lat: -25.436787, lng: 30.981164 } },
-  { name: "Block D", coords: { lat: -25.436646, lng: 30.980891 } },
-  { name: "Block C", coords: { lat: -25.436718, lng: 30.981463 } },
-  { name: "Building 10 West", coords: { lat: -25.437074056282512, lng: 30.98392136321546 } },
-  { name: "UPTOWN Residence", coords: { lat: -25.435930777617155, lng: 30.98167903641747 } },
-  { name: "Building 6 Library, IT Platform and Auditorium", coords: { lat: -25.435746689360247, lng: 30.978041960893464 } },
-  { name: "Building 6 TuckShop", coords: { lat: -25.435523845304466, lng: 30.97829945296596 } },
-  { name: "Building 6 Physics Laboratory", coords: { lat: -25.43533006752959, lng: 30.978471114347627 } },
-  { name: "Building 6 Engineering Laboratory", coords: { lat: -25.434981266749375, lng: 30.978363825984086 } },
-  { name: "Building 6 Chemistry Laboratory", coords: { lat: -25.435107222703174, lng: 30.978020503220755 } },
-  { name: "Building 6 - Undergraduate Science Laboratories and Teaching Venues", coords: { lat: -25.435417267566862, lng: 30.977612807439307 } },
-  { name: "Building 12 Offices and Research Laboratories", coords: { lat: -25.434758421277753, lng: 30.97752697674847 } },
-  { name: "Building 12 Offices and Research Laboratories", coords: { lat: -25.435310689734962, lng: 30.977151467476084 } },
-  { name: "Irrigation Laboratory", coords: { lat: -25.43966664285596, lng: 30.980649068127487 } },
-  { name: "Offices", coords: { lat: -25.440218888811366, lng: 30.98220474939882 } },
-  { name: "Agricultural Sciences Building", coords: { lat: -25.43966664285596, lng: 30.980649068127487 } },
-];
 
 export default function HomeScreen() {
   const { searchQuery, setSearchQuery } = useSearch();
   const navigation = useNavigation();
   const route = useRoute(); // ✅ MOVED INSIDE THE COMPONENT
+  const [venues, setVenues] = useState([]);
+
+
+  useEffect(() => {
+  const loadBuildings = async () => {
+    try {
+      console.log('🕵️ Attempting to load all buildings...');
+      const data = await fetchAllCoordinates();
+      console.log('✅ Received buildings data:', data);
+
+      const formatted = data.map(building => {
+        const lat = building.latitude;
+        const lng = building.longitude;
+        console.log(`📍 Building: ${building.name}, Lat: ${lat}, Lng: ${lng}`);
+
+        return {
+          ...building,
+          coords: { lat, lng }
+        };
+      });
+
+      setVenues(formatted);
+      console.log('🏁 All venues set successfully.');
+    } catch (err) {
+      console.error('❌ Error fetching buildings in useEffect:', err.message);
+    }
+  };
+
+  loadBuildings();
+}, []);
+
+
+
+
   
   const [region, setRegion] = useState({
     latitude: -25.43652,
@@ -159,35 +162,76 @@ export default function HomeScreen() {
     setShowSearchResults(false);
   };
 
+  const findNearestBuilding = (location, buildings) => {
+  let closest = null;
+  let minDistance = Infinity;
+
+  for (const building of buildings) {
+    if (!building?.coords?.lat || !building?.coords?.lng) continue;
+
+    const dist = calculateDistance(
+      location.latitude,
+      location.longitude,
+      building.coords.lat,
+      building.coords.lng
+    );
+
+    if (dist < minDistance) {
+      minDistance = dist;
+      closest = building;
+    }
+  }
+
+  return minDistance <= 30 ? closest : null; // only return if within 30m
+};
+
+
   const getRoute = async (destination) => {
-    if (!userLocation) {
-      Alert.alert('Error', 'User location not available');
+  if (!userLocation) {
+    Alert.alert('Error', 'User location not available');
+    return;
+  }
+
+  try {
+    const closestBuilding = findNearestBuilding(userLocation, venues);
+
+    if (!closestBuilding || !closestBuilding.name || !destination?.name) {
+      throw new Error("Could not determine valid start or destination building");
+    }
+
+    const startKeyword = extractKeyword(closestBuilding.name);
+    const endKeyword = extractKeyword(destination.name);
+    const routeName = `${startKeyword} to ${endKeyword}`.toLowerCase().trim();
+
+    console.log('🧭 Searching for local route:', routeName);
+
+    const routeData = LOCAL_ROUTES.find(r =>
+      r.name.toLowerCase().trim() === routeName
+    );
+
+    if (routeData?.coordinates?.length) {
+      const formattedRoute = routeData.coordinates.map((coord) => ({
+        latitude: coord.lat,
+        longitude: coord.lng
+      }));
+      console.log('🧩 Formatted route coordinates:', formattedRoute);
+
+      setRouteCoordinates(formattedRoute);
       return;
     }
-    try {
-      const API_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjY3MjZjZDdkY2M3ZjQ1ODViNGM5MzU2YTFlODk2NWM4IiwiaCI6Im11cm11cjY0In0=';
-      const response = await fetch(
-        `https://api.openrouteservice.org/v2/directions/foot-walking?api_key=${API_KEY}&start=${userLocation.longitude},${userLocation.latitude}&end=${destination.lng},${destination.lat}`
-      );
-      const data = await response.json();
-      if (data.features && data.features[0]) {
-        const coordinates = data.features[0].geometry.coordinates.map(coord => ({
-          latitude: coord[1],
-          longitude: coord[0],
-        }));
-        setRouteCoordinates(coordinates);
-      }
-    } catch (error) {
-      console.log('Route error:', error);
-      drawStraightLine(destination);
-    }
-  };
+
+    throw new Error('Route not found in local array');
+  } catch (error) {
+    console.warn('⚠️ Local route fallback:', error.message);
+    drawStraightLine(destination);
+  }
+};
 
   const drawStraightLine = (destination) => {
     if (!userLocation) return;
     setRouteCoordinates([
       { latitude: userLocation.latitude, longitude: userLocation.longitude },
-      { latitude: destination.lat, longitude: destination.lng },
+      { latitude: destination.coords.lat, longitude: destination.coords.lng },
     ]);
   };
 
@@ -202,6 +246,15 @@ export default function HomeScreen() {
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     const d = R * c * 1000;
     return Math.round(d);
+  };
+
+  const extractKeyword = (name = '') => {
+  const importantWords = name.toLowerCase().split(' ')
+      .filter(word =>
+        word.length > 3 &&
+        !['building', 'block', 'hall', 'side', 'residence', 'res'].includes(word)
+      );
+    return importantWords[0] || name.toLowerCase(); // fallback to full name
   };
 
   const handleVenueSelect = (venue) => {
@@ -233,17 +286,24 @@ export default function HomeScreen() {
   };
 
   const startNavigation = (venue) => {
-    setSelectedVenue(venue);
-    setIsNavigating(true);
-    setShowSearchResults(false);
-    clearSearch();
-    getRoute(venue.coords);
-    Alert.alert(
-      '🚀 Navigation Started',
-      `Real-time navigation to ${venue.name} has started.`,
-      [{ text: 'OK' }]
-    );
-  };
+  if (!venue?.coords?.lat || !venue?.coords?.lng) {
+    Alert.alert("Invalid Location", "This venue doesn't have valid coordinates.");
+    return;
+  }
+
+  setSelectedVenue(venue);
+  setIsNavigating(true);
+  setShowSearchResults(false);
+  clearSearch();
+  getRoute(venue);
+
+  Alert.alert(
+    '🚀 Navigation Started',
+    `Real-time navigation to ${venue.name} has started.`,
+    [{ text: 'OK' }]
+  );
+};
+
 
   const stopNavigation = () => {
     setIsNavigating(false);
@@ -270,25 +330,42 @@ export default function HomeScreen() {
         maxZoomLevel={20}
         mapType="satellite"
       >
-        {venues.map((venue, index) => (
-          <Marker
-            key={index}
-            coordinate={{
-              latitude: venue.coords.lat,
-              longitude: venue.coords.lng,
-            }}
-            title={venue.name}
-            description="Tap to start real-time navigation"
-            pinColor={selectedVenue?.name === venue.name ? 'red' : 'blue'}
-            onCalloutPress={() => handleVenueSelect(venue)}
-          />
-        ))}
+        {venues.map((venue, index) => {
+          const lat = venue?.coords?.lat;
+          const lng = venue?.coords?.lng;
+
+          if (
+            typeof lat !== 'number' ||
+            typeof lng !== 'number' ||
+            isNaN(lat) ||
+            isNaN(lng)
+          ) {
+            //console.log('❌ Skipping invalid venue:', venue.name, lat, lng);
+            return null;
+          }
+
+          //console.log('📍 Rendering:', venue.name, lat, lng); // <-- TEMP LOG
+
+          return (
+            <Marker
+              key={venue._id || index}
+              coordinate={{ latitude: lat, longitude: lng }}
+              title={venue.name}
+              description="Tap to start real-time navigation"
+              pinColor={selectedVenue?.name === venue.name ? 'red' : 'blue'}
+              onCalloutPress={() => handleVenueSelect(venue)}
+            />
+          );
+        })}
+
+
         {routeCoordinates.length > 0 && (
           <Polyline
             coordinates={routeCoordinates}
             strokeColor="#FF0000"
-            strokeWidth={4}
-            lineDashPattern={[5, 5]}
+            strokeWidth={5}
+            latitudeDelta={0.0005}
+            longitudeDelta={0.0005}
           />
         )}
       </MapView>
