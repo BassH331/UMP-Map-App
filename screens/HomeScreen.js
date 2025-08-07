@@ -12,50 +12,43 @@ import * as Location from 'expo-location';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { useSearch } from '../navigation/drawer_nav';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { fetchAllCoordinates } from '../api/coordinates.js'; // ✅ correct import
-import { fetchRouteByName } from '../api/routes';
+import { fetchAllCoordinates } from '../api/coordinates.js';
 import { LOCAL_ROUTES } from '../data/routesData';
-
 
 export default function HomeScreen() {
   const { searchQuery, setSearchQuery } = useSearch();
   const navigation = useNavigation();
-  const route = useRoute(); // ✅ MOVED INSIDE THE COMPONENT
+  const route = useRoute();
   const [venues, setVenues] = useState([]);
 
-
   useEffect(() => {
-  const loadBuildings = async () => {
-    try {
-      console.log('🕵️ Attempting to load all buildings...');
-      const data = await fetchAllCoordinates();
-      console.log('✅ Received buildings data:', data);
+    const loadBuildings = async () => {
+      try {
+        console.log('🕵️ Attempting to load all buildings...');
+        const data = await fetchAllCoordinates();
+        console.log('✅ Received buildings data:', data);
 
-      const formatted = data.map(building => {
-        const lat = building.latitude;
-        const lng = building.longitude;
-        console.log(`📍 Building: ${building.name}, Lat: ${lat}, Lng: ${lng}`);
+        const formatted = data.map(building => {
+          const lat = building.latitude;
+          const lng = building.longitude;
+          console.log(`📍 Building: ${building.name}, Lat: ${lat}, Lng: ${lng}`);
 
-        return {
-          ...building,
-          coords: { lat, lng }
-        };
-      });
+          return {
+            ...building,
+            coords: { lat, lng }
+          };
+        });
 
-      setVenues(formatted);
-      console.log('🏁 All venues set successfully.');
-    } catch (err) {
-      console.error('❌ Error fetching buildings in useEffect:', err.message);
-    }
-  };
+        setVenues(formatted);
+        console.log('🏁 All venues set successfully.');
+      } catch (err) {
+        console.error('❌ Error fetching buildings in useEffect:', err.message);
+      }
+    };
 
-  loadBuildings();
-}, []);
+    loadBuildings();
+  }, []);
 
-
-
-
-  
   const [region, setRegion] = useState({
     latitude: -25.43652,
     longitude: 30.9818,
@@ -71,14 +64,14 @@ export default function HomeScreen() {
   const [isNavigating, setIsNavigating] = useState(false);
   const [currentSpeed, setCurrentSpeed] = useState(0);
   const [distanceToDestination, setDistanceToDestination] = useState(null);
+  const [locationAccuracy, setLocationAccuracy] = useState(null);
 
-  // ✅ Handle navigation from Education screen
+  // Handle navigation from Education screen
   useEffect(() => {
     if (route.params?.startNavigation && route.params?.selectedVenue) {
       const venue = route.params.selectedVenue;
       startNavigation(venue);
       
-      // Clear the params to prevent re-triggering
       navigation.setParams({
         startNavigation: null,
         selectedVenue: null
@@ -101,9 +94,10 @@ export default function HomeScreen() {
           distanceInterval: 1,
         });
 
-        const { latitude, longitude } = location.coords;
-        const locationData = { latitude, longitude };
+        const { latitude, longitude, accuracy } = location.coords;
+        const locationData = { latitude, longitude, accuracy };
         setUserLocation(locationData);
+        setLocationAccuracy(accuracy);
         setRegion({ latitude, longitude, latitudeDelta: 0.002, longitudeDelta: 0.002 });
 
         const watcher = await Location.watchPositionAsync(
@@ -113,10 +107,11 @@ export default function HomeScreen() {
             distanceInterval: 1,
           },
           (newLocation) => {
-            const { latitude: newLat, longitude: newLng, speed } = newLocation.coords;
-            const newLocationData = { latitude: newLat, longitude: newLng };
-
+            const { latitude: newLat, longitude: newLng, speed, accuracy } = newLocation.coords;
+            const newLocationData = { latitude: newLat, longitude: newLng, accuracy };
+            
             setUserLocation(newLocationData);
+            setLocationAccuracy(accuracy);
             setCurrentSpeed(speed ? Math.round(speed * 3.6) : 0);
 
             if (selectedVenue && isNavigating) {
@@ -163,69 +158,83 @@ export default function HomeScreen() {
   };
 
   const findNearestBuilding = (location, buildings) => {
-  let closest = null;
-  let minDistance = Infinity;
+    let closest = null;
+    let minDistance = Infinity;
 
-  for (const building of buildings) {
-    if (!building?.coords?.lat || !building?.coords?.lng) continue;
+    for (const building of buildings) {
+      if (!building?.coords?.lat || !building?.coords?.lng) continue;
 
-    const dist = calculateDistance(
-      location.latitude,
-      location.longitude,
-      building.coords.lat,
-      building.coords.lng
-    );
+      const dist = calculateDistance(
+        location.latitude,
+        location.longitude,
+        building.coords.lat,
+        building.coords.lng
+      );
 
-    if (dist < minDistance) {
-      minDistance = dist;
-      closest = building;
+      if (dist < minDistance) {
+        minDistance = dist;
+        closest = building;
+      }
     }
-  }
 
-  return minDistance <= 30 ? closest : null; // only return if within 30m
-};
-
+    return minDistance <= 30 ? closest : null;
+  };
 
   const getRoute = async (destination) => {
-  if (!userLocation) {
-    Alert.alert('Error', 'User location not available');
-    return;
-  }
-
-  try {
-    const closestBuilding = findNearestBuilding(userLocation, venues);
-
-    if (!closestBuilding || !closestBuilding.name || !destination?.name) {
-      throw new Error("Could not determine valid start or destination building");
-    }
-
-    const startKeyword = extractKeyword(closestBuilding.name);
-    const endKeyword = extractKeyword(destination.name);
-    const routeName = `${startKeyword} to ${endKeyword}`.toLowerCase().trim();
-
-    console.log('🧭 Searching for local route:', routeName);
-
-    const routeData = LOCAL_ROUTES.find(r =>
-      r.name.toLowerCase().trim() === routeName
-    );
-
-    if (routeData?.coordinates?.length) {
-      const formattedRoute = routeData.coordinates.map((coord) => ({
-        latitude: coord.lat,
-        longitude: coord.lng
-      }));
-      console.log('🧩 Formatted route coordinates:', formattedRoute);
-
-      setRouteCoordinates(formattedRoute);
+    if (!userLocation) {
+      Alert.alert('Error', 'User location not available');
       return;
     }
 
-    throw new Error('Route not found in local array');
-  } catch (error) {
-    console.warn('⚠️ Local route fallback:', error.message);
-    drawStraightLine(destination);
-  }
-};
+    try {
+      // First try to find a local route
+      const closestBuilding = findNearestBuilding(userLocation, venues);
+
+      if (closestBuilding && closestBuilding.name && destination?.name) {
+        const startKeyword = extractKeyword(closestBuilding.name);
+        const endKeyword = extractKeyword(destination.name);
+        const routeName = `${startKeyword} to ${endKeyword}`.toLowerCase().trim();
+
+        console.log('🧭 Searching for local route:', routeName);
+
+        const routeData = LOCAL_ROUTES.find(r =>
+          r.name.toLowerCase().trim() === routeName
+        );
+
+        if (routeData?.coordinates?.length) {
+          const formattedRoute = routeData.coordinates.map((coord) => ({
+            latitude: coord.lat,
+            longitude: coord.lng
+          }));
+          console.log('🧩 Using local route coordinates');
+          setRouteCoordinates(formattedRoute);
+          return;
+        }
+      }
+
+      // If no local route found, fall back to OpenRouteService API
+      console.log('🌍 Falling back to OpenRouteService API');
+      const API_KEY =  'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjY3MjZjZDdkY2M3ZjQ1ODViNGM5MzU2YTFlODk2NWM4IiwiaCI6Im11cm11cjY0In0='; // Replace with your actual API key
+      const response = await fetch(
+        `https://api.openrouteservice.org/v2/directions/foot-walking?api_key=${API_KEY}&start=${userLocation.longitude},${userLocation.latitude}&end=${destination.coords.lng},${destination.coords.lat}`
+      );
+      
+      const data = await response.json();
+      if (data.features && data.features[0]) {
+        const coordinates = data.features[0].geometry.coordinates.map(coord => ({
+          latitude: coord[1],
+          longitude: coord[0],
+        }));
+        console.log('🗺️ Received route from OpenRouteService');
+        setRouteCoordinates(coordinates);
+      } else {
+        throw new Error('No route found from OpenRouteService');
+      }
+    } catch (error) {
+      console.warn('⚠️ Final route fallback to straight line:', error.message);
+      drawStraightLine(destination);
+    }
+  };
 
   const drawStraightLine = (destination) => {
     if (!userLocation) return;
@@ -249,12 +258,12 @@ export default function HomeScreen() {
   };
 
   const extractKeyword = (name = '') => {
-  const importantWords = name.toLowerCase().split(' ')
+    const importantWords = name.toLowerCase().split(' ')
       .filter(word =>
         word.length > 3 &&
         !['building', 'block', 'hall', 'side', 'residence', 'res'].includes(word)
       );
-    return importantWords[0] || name.toLowerCase(); // fallback to full name
+    return importantWords[0] || name.toLowerCase();
   };
 
   const handleVenueSelect = (venue) => {
@@ -286,24 +295,23 @@ export default function HomeScreen() {
   };
 
   const startNavigation = (venue) => {
-  if (!venue?.coords?.lat || !venue?.coords?.lng) {
-    Alert.alert("Invalid Location", "This venue doesn't have valid coordinates.");
-    return;
-  }
+    if (!venue?.coords?.lat || !venue?.coords?.lng) {
+      Alert.alert("Invalid Location", "This venue doesn't have valid coordinates.");
+      return;
+    }
 
-  setSelectedVenue(venue);
-  setIsNavigating(true);
-  setShowSearchResults(false);
-  clearSearch();
-  getRoute(venue);
+    setSelectedVenue(venue);
+    setIsNavigating(true);
+    setShowSearchResults(false);
+    clearSearch();
+    getRoute(venue);
 
-  Alert.alert(
-    '🚀 Navigation Started',
-    `Real-time navigation to ${venue.name} has started.`,
-    [{ text: 'OK' }]
-  );
-};
-
+    Alert.alert(
+      '🚀 Navigation Started',
+      `Real-time navigation to ${venue.name} has started.`,
+      [{ text: 'OK' }]
+    );
+  };
 
   const stopNavigation = () => {
     setIsNavigating(false);
@@ -317,9 +325,16 @@ export default function HomeScreen() {
     navigation.navigate(screenName);
   };
 
+  // Get accuracy status color
+  const getAccuracyColor = () => {
+    if (!locationAccuracy) return '#999';
+    if (locationAccuracy <= 5) return '#4CAF50'; // Excellent
+    if (locationAccuracy <= 15) return '#FFC107'; // Good
+    return '#FF5722'; // Poor
+  };
+
   return (
     <View style={styles.container}>
-      {/* 🗺️ Map View - MOVED FIRST to be behind other elements */}
       <MapView
         style={styles.map}
         region={region}
@@ -340,11 +355,8 @@ export default function HomeScreen() {
             isNaN(lat) ||
             isNaN(lng)
           ) {
-            //console.log('❌ Skipping invalid venue:', venue.name, lat, lng);
             return null;
           }
-
-          //console.log('📍 Rendering:', venue.name, lat, lng); // <-- TEMP LOG
 
           return (
             <Marker
@@ -358,7 +370,6 @@ export default function HomeScreen() {
           );
         })}
 
-
         {routeCoordinates.length > 0 && (
           <Polyline
             coordinates={routeCoordinates}
@@ -370,7 +381,6 @@ export default function HomeScreen() {
         )}
       </MapView>
 
-      {/* 🔝 SCROLLABLE CATEGORY BAR - Now positioned absolutely on top */}
       <View style={styles.categoryContainer}>
         <ScrollView
           horizontal
@@ -413,7 +423,6 @@ export default function HomeScreen() {
           >
             <Text style={styles.categoryButtonText}>🚗 Parking</Text>
           </TouchableOpacity>
-
           <TouchableOpacity
             style={styles.categoryButton}
             onPress={() => handleCategoryPress('Residence')}
@@ -423,7 +432,16 @@ export default function HomeScreen() {
         </ScrollView>
       </View>
 
-      {/* 🔍 Search Results */}
+      {/* Accuracy Indicator */}
+      {locationAccuracy && (
+        <View style={[styles.accuracyIndicator, { backgroundColor: getAccuracyColor() }]}>
+          <Text style={styles.accuracyText}>
+            GPS: ±{Math.round(locationAccuracy)}m
+          </Text>
+        </View>
+      )}
+
+      {/* Search Results */}
       {showSearchResults && searchResults.length > 0 && (
         <View style={styles.searchResults}>
           <ScrollView>
@@ -462,7 +480,7 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {/* 🧭 Navigation Info Panel */}
+      {/* Navigation Info Panel */}
       {selectedVenue && isNavigating && (
         <View style={styles.navigationInfo}>
           <Text style={styles.navigationTitle}>🧭 Navigating to:</Text>
@@ -478,6 +496,12 @@ export default function HomeScreen() {
               <Text style={styles.statLabel}>Speed</Text>
               <Text style={styles.statValue}>{currentSpeed} km/h</Text>
             </View>
+            <View style={styles.statItem}>
+              <Text style={styles.statLabel}>GPS Accuracy</Text>
+              <Text style={[styles.statValue, { color: getAccuracyColor() }]}>
+                ±{locationAccuracy ? Math.round(locationAccuracy) : '?'}m
+              </Text>
+            </View>
           </View>
           <TouchableOpacity
             style={styles.stopNavigationButton}
@@ -488,7 +512,7 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {/* 🔴 Real-time GPS Indicator */}
+      {/* Real-time GPS Indicator */}
       {isNavigating && (
         <View style={styles.realTimeStatus}>
           <Text style={styles.realTimeText}>🔴 LIVE GPS Tracking</Text>
@@ -498,7 +522,6 @@ export default function HomeScreen() {
   );
 }
 
-// ✅ Updated Styles with proper layering
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -509,7 +532,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    zIndex: 1, // Lower z-index so other elements appear on top
+    zIndex: 1,
   },
   categoryContainer: {
     position: 'absolute',
@@ -519,8 +542,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.95)',
     paddingVertical: 10,
     paddingHorizontal: 5,
-    zIndex: 1000, // Very high z-index to ensure visibility
-    elevation: 10, // High elevation for Android
+    zIndex: 1000,
+    elevation: 10,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
@@ -551,9 +574,28 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     fontSize: 13,
   },
+  accuracyIndicator: {
+    position: 'absolute',
+    top: 80,
+    right: 20,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 15,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.3,
+    shadowRadius: 2,
+    elevation: 4,
+    zIndex: 999,
+  },
+  accuracyText: {
+    color: 'white',
+    fontSize: 11,
+    fontWeight: 'bold',
+  },
   searchResults: {
     position: 'absolute',
-    top: 80, // Adjusted to account for category bar
+    top: 80,
     left: 20,
     right: 20,
     backgroundColor: 'white',
@@ -673,7 +715,7 @@ const styles = StyleSheet.create({
   },
   realTimeStatus: {
     position: 'absolute',
-    top: 90, // Adjusted to account for category bar
+    top: 90,
     left: 20,
     backgroundColor: 'rgba(255, 0, 0, 0.9)',
     paddingHorizontal: 12,

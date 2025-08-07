@@ -7,25 +7,27 @@ import useBuildings from '../../hooks/useBuildings';
 export default function FoodScreen() {
   const [expandedCardId, setExpandedCardId] = useState(null);
   const { buildings, loading } = useBuildings();
-
   const navigation = useNavigation();
 
   // Filter based on keywords in the name
   const foodBuildings = buildings.filter((b) => {
-  const name = b.name?.toLowerCase() || '';
-  return (
-    name.includes('dinning') ||
-    name.includes('cafeteria') ||
-    name.includes('kitchen') ||
-    name.includes('hospitality') ||
-    name.includes('food')
+    const name = b.name?.toLowerCase() || '';
+    return (
+      name.includes('dinning') ||
+      name.includes('cafeteria') ||
+      name.includes('kitchen') ||
+      name.includes('hospitality') ||
+      name.includes('food')
     );
-});
+  });
 
-
-  const handleNavigate = (buildingName) => {
+  const handleNavigate = (building) => {
     navigation.navigate('Directions', {
-      destination: { name: buildingName },
+      destination: { 
+        name: building.name,
+        // Include any other relevant building data
+        ...building 
+      },
     });
   };
 
@@ -44,11 +46,11 @@ export default function FoodScreen() {
           <BuildingCard
             key={item._id}
             item={item}
-            isExpanded={expandedCardId === item.id}
+            isExpanded={expandedCardId === item._id}
             onToggleExpand={() =>
-              setExpandedCardId(expandedCardId === item.id ? null : item.id)
+              setExpandedCardId(expandedCardId === item._id ? null : item._id)
             }
-            onNavigate={() => handleNavigate(item.name)} // ✅ Pass to DirectionsScreen
+            onNavigate={() => handleNavigate(item)}
           />
         ))
       ) : (
