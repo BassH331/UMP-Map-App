@@ -1,18 +1,48 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, Image, StyleSheet, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-
+import { fetchBuildingImages } from './imageLinks'; // Adjust path as needed
 
 export default function BuildingCard({ item, isExpanded, onToggleExpand, onNavigate }) {
-
   const navigation = useNavigation();
+  const [imageUrl, setImageUrl] = useState(null);
+
+  useEffect(() => {
+    const loadImage = async () => {
+      console.log(`🔍 Fetching image for: ${item.name}`);
+      try {
+        const result = await fetchBuildingImages(item.name);
+        console.log(`📦 API result for "${item.name}":`, result);
+
+        if (Array.isArray(result) && result.length > 0 && result[0].imageurl) {
+          console.log(`✅ Found image for "${item.name}": ${result[0].imageurl}`);
+          setImageUrl(result[0].imageurl);
+        } else {
+          console.warn(`⚠️ No image found for "${item.name}". Using fallback.`);
+        }
+      } catch (err) {
+        console.error(`❌ Failed to fetch image for "${item.name}":`, err.message);
+      }
+    };
+
+    loadImage();
+  }, [item.name]);
+
+  const fallbackImage = require('../Campus_img/Cafeteria_old_lib.jpg'); // Local fallback
 
   return (
     <View key={item.id} style={styles.card}>
       <Image
-        source={{ uri: item.imageurl || 'https://via.placeholder.com/300' }}
+        source={
+          imageUrl
+            ? { uri: imageUrl }
+            : item.imageurl
+              ? { uri: item.imageurl }
+              : fallbackImage
+        }
         style={styles.image}
       />
+
       <View style={styles.cardContent}>
         <Text style={styles.buildingName}>{item.name}</Text>
         <Text style={styles.buildingType}>{item.type || 'Campus Building'}</Text>
@@ -32,9 +62,7 @@ export default function BuildingCard({ item, isExpanded, onToggleExpand, onNavig
               {isExpanded ? 'Hide' : 'View'}
             </Text>
           </TouchableOpacity>
-          <TouchableOpacity style={
-            styles.navigateButton
-            } onPress={onNavigate}>
+          <TouchableOpacity style={styles.navigateButton} onPress={onNavigate}>
             <Text style={styles.navigateButtonText}>Navigate</Text>
           </TouchableOpacity>
         </View>
