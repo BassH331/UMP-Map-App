@@ -51,39 +51,47 @@ export default function DirectionsScreen({ route }) {
     return Math.round(R * c * 1000);
   }, []);
 
-  // Load destination coordinates immediately
   useFocusEffect(
-    useCallback(() => {
-      let isActive = true;
-      
-      const loadData = async () => {
-        try {
-          const coords = await fetchCoordinateByName(destination.name);
-          if (isActive) {
-            setState(prev => ({
-              ...prev,
-              coords,
-              loading: false,
-              region: coords ? {
-                latitude: coords.latitude,
-                longitude: coords.longitude,
-                latitudeDelta: 0.002,
-                longitudeDelta: 0.002,
-              } : prev.region
-            }));
-          }
-        } catch (err) {
-          if (isActive) {
-            setState(prev => ({ ...prev, loading: false }));
-            console.error('Failed to load coordinates:', err);
-          }
-        }
-      };
+  useCallback(() => {
+    let isActive = true;
+    
+    const loadData = async () => {
+      try {
+        const coords = await fetchCoordinateByName(destination.name);
 
-      loadData();
-      return () => { isActive = false; };
-    }, [destination.name])
-  );
+        if (isActive) {
+          setState(prev => ({
+            ...prev,
+            coords,
+            loading: false,
+            region: coords
+              ? {
+                  latitude: coords.latitude,
+                  longitude: coords.longitude,
+                  latitudeDelta: 0.002,
+                  longitudeDelta: 0.002,
+                }
+              : prev.region, // Keep previous region if coords not found
+          }));
+        }
+
+        if (!coords) {
+          console.warn(`⚠️ Coordinates not found for ${destination.name}`);
+        }
+
+      } catch (err) {
+        if (isActive) {
+          setState(prev => ({ ...prev, loading: false }));
+          console.error('❌ Failed to load coordinates:', err);
+        }
+      }
+    };
+
+    loadData();
+    return () => { isActive = false; };
+  }, [destination.name])
+);
+
 
   // Location handling with optimized updates
   useEffect(() => {
