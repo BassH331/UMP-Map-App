@@ -1,5 +1,5 @@
 // api/imageLinks.js
-const BASE_URL = 'http://10.7.3.21:5000'; // Replace with your local IP
+const BASE_URL = 'https://campus-api-cuut.vercel.app'; // Replace with your local IP
 
 // Fetch only building image URLs (and optionally names or IDs)
 export const fetchBuildingImages = async (name) => {

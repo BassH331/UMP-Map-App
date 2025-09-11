@@ -8,25 +8,26 @@ export default function BuildingCard({ item, isExpanded, onToggleExpand, onNavig
   const [imageUrl, setImageUrl] = useState(null);
 
   useEffect(() => {
-    const loadImage = async () => {
-      console.log(`🔍 Fetching image for: ${item.name}`);
-      try {
-        const result = await fetchBuildingImages(item.name);
-        console.log(`📦 API result for "${item.name}":`, result);
+  const loadImage = async () => {
+    console.log(`🔍 Fetching image for: ${item.name}`);
+    try {
+      const result = await fetchBuildingImages(item.name);
+      console.log(`📦 API result for "${item.name}":`, result);
 
-        if (Array.isArray(result) && result.length > 0 && result[0].imageurl) {
-          console.log(`✅ Found image for "${item.name}": ${result[0].imageurl}`);
-          setImageUrl(result[0].imageurl);
-        } else {
-          console.warn(`⚠️ No image found for "${item.name}". Using fallback.`);
-        }
-      } catch (err) {
-        console.error(`❌ Failed to fetch image for "${item.name}":`, err.message);
+      if (result && result.imageurl) {
+        console.log(`✅ Found image for "${item.name}": ${result.imageurl}`);
+        setImageUrl(result.imageurl);
+      } else {
+        console.warn(`⚠️ No image found for "${item.name}". Using fallback.`);
       }
-    };
+    } catch (err) {
+      console.error(`❌ Failed to fetch image for "${item.name}":`, err.message);
+    }
+  };
 
-    loadImage();
-  }, [item.name]);
+  loadImage();
+}, [item.name]);
+
 
   const fallbackImage = require('../Campus_img/Cafeteria_old_lib.jpg'); // Local fallback
 
