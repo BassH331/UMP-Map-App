@@ -1,4 +1,4 @@
-const BASE_URL = 'http://10.7.3.21:5000';
+const BASE_URL = 'https://campus-api-cuut.vercel.app';
 
 export const fetchRouteByName = async (name) => {
   const response = await fetch(`${BASE_URL}/api/routes/${encodeURIComponent(name)}`);
