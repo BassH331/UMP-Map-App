@@ -16,11 +16,11 @@ export default function EducationScreen() {
   return (
     name.includes('education') ||
     name.includes('lecture') ||
-    name.includes('library') ||
+   // name.includes('library') ||
     name.includes('study') ||
     name.includes('auditorium')||
     name.includes('hall') ||
-    name.includes('lab')||
+    //name.includes('lab')||
     name.includes('hospitality building')
     );
 });

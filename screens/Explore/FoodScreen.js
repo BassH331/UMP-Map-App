@@ -15,8 +15,6 @@ export default function FoodScreen() {
     return (
       name.includes('dinning') ||
       name.includes('cafeteria') ||
-      name.includes('kitchen') ||
-      name.includes('hospitality') ||
       name.includes('food')
     );
   });

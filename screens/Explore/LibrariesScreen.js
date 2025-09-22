@@ -14,7 +14,7 @@ export default function LibrariesScreen() {
   const foodBuildings = buildings.filter((b) => {
   const name = b.name?.toLowerCase() || '';
   return (
-    name.includes('li') ||
+    name.includes('lib') ||
     name.includes('study') ||
     name.includes('books') ||
     name.includes('reading') ||

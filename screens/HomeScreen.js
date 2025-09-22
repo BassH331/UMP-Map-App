@@ -133,7 +133,7 @@ export default function HomeScreen() {
     })();
 
     return () => {
-      if (locationWatcher) {
+      if (locationWatcher && locationWatcher.remove) {
         locationWatcher.remove();
       }
     };
