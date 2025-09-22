@@ -2,6 +2,7 @@
   "expo": {
     "name": "UMP Map App",
     "slug": "ump-map-app",
+    "sdkVersion": "54.0.0",
     "android": {
       "config": {
         "googleMaps": {

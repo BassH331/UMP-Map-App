@@ -7,9 +7,10 @@ import {
   TouchableOpacity,
   Text,
   ScrollView,
+  Platform,
 } from 'react-native';
 import * as Location from 'expo-location';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import { MapView, Marker, Polyline } from '../components/MapComponents';
 import { useSearch } from '../navigation/drawer_nav';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { fetchAllCoordinates } from '../api/coordinates.js';
@@ -335,51 +336,66 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.container}>
-      <MapView
-        style={styles.map}
-        region={region}
-        showsUserLocation={true}
-        followUserLocation={isNavigating}
-        showsMyLocationButton={true}
-        minZoomLevel={14}
-        maxZoomLevel={20}
-        mapType="satellite"
-      >
-        {venues.map((venue, index) => {
-          const lat = venue?.coords?.lat;
-          const lng = venue?.coords?.lng;
+      {Platform.OS !== 'web' ? (
+        <MapView
+          style={styles.map}
+          region={region}
+          showsUserLocation={true}
+          followUserLocation={isNavigating}
+          showsMyLocationButton={true}
+          minZoomLevel={14}
+          maxZoomLevel={20}
+          mapType="satellite"
+        >
+          {venues.map((venue, index) => {
+            const lat = venue?.coords?.lat;
+            const lng = venue?.coords?.lng;
 
-          if (
-            typeof lat !== 'number' ||
-            typeof lng !== 'number' ||
-            isNaN(lat) ||
-            isNaN(lng)
-          ) {
-            return null;
-          }
+            if (
+              typeof lat !== 'number' ||
+              typeof lng !== 'number' ||
+              isNaN(lat) ||
+              isNaN(lng)
+            ) {
+              return null;
+            }
 
-          return (
-            <Marker
-              key={venue._id || index}
-              coordinate={{ latitude: lat, longitude: lng }}
-              title={venue.name}
-              description="Tap to start real-time navigation"
-              pinColor={selectedVenue?.name === venue.name ? 'red' : 'blue'}
-              onCalloutPress={() => handleVenueSelect(venue)}
+            return (
+              <Marker
+                key={venue._id || index}
+                coordinate={{ latitude: lat, longitude: lng }}
+                title={venue.name}
+                description="Tap to start real-time navigation"
+                pinColor={selectedVenue?.name === venue.name ? 'red' : 'blue'}
+                onCalloutPress={() => handleVenueSelect(venue)}
+              />
+            );
+          })}
+
+          {routeCoordinates.length > 0 && (
+            <Polyline
+              coordinates={routeCoordinates}
+              strokeColor="#FF0000"
+              strokeWidth={5}
+              latitudeDelta={0.0005}
+              longitudeDelta={0.0005}
             />
-          );
-        })}
-
-        {routeCoordinates.length > 0 && (
-          <Polyline
-            coordinates={routeCoordinates}
-            strokeColor="#FF0000"
-            strokeWidth={5}
-            latitudeDelta={0.0005}
-            longitudeDelta={0.0005}
-          />
-        )}
-      </MapView>
+          )}
+        </MapView>
+      ) : (
+        <View style={[styles.map, { justifyContent: 'center', alignItems: 'center', backgroundColor: '#f0f0f0' }]}>
+          <Text style={{ fontSize: 18, color: '#666', textAlign: 'center', marginBottom: 20 }}>
+            🗺️ UMP Campus Map
+          </Text>
+          <Text style={{ fontSize: 16, color: '#333', textAlign: 'center', marginBottom: 10 }}>
+            {venues.length} locations available
+          </Text>
+          <Text style={{ fontSize: 14, color: '#666', textAlign: 'center' }}>
+            Maps are not available on web platform.{'\n'}
+            Please use the mobile app for full map features.
+          </Text>
+        </View>
+      )}
 
       <View style={styles.categoryContainer}>
         <ScrollView

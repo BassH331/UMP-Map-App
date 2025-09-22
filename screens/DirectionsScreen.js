@@ -6,13 +6,14 @@ import {
   StyleSheet, 
   ActivityIndicator,
   Alert,
-  Text
+  Text,
+  Platform
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { fetchCoordinateByName } from '../api/coordinates';
 import * as Location from 'expo-location';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import { MapView, Marker, Polyline } from '../components/MapComponents';
 
 export default function DirectionsScreen({ route }) {
   const navigation = useNavigation();
@@ -271,39 +272,54 @@ export default function DirectionsScreen({ route }) {
         <Ionicons name="close" size={28} color="#fff" />
       </TouchableOpacity>
 
-      <MapView
-        ref={mapRef}
-        style={{ flex: 1 }}
-        region={state.region}
-        showsUserLocation={true}
-        followsUserLocation={state.isNavigating}
-        showsMyLocationButton={true}
-        minZoomLevel={14}
-        maxZoomLevel={20}
-        mapType="satellite"
-        onRegionChangeComplete={(region) => setState(prev => ({ ...prev, region }))}
-      >
-        {state.coords && (
-          <Marker
-            coordinate={{
-              latitude: state.coords.latitude,
-              longitude: state.coords.longitude,
-            }}
-            title={destination.name}
-            description="Your destination"
-            pinColor="red"
-          />
-        )}
+      {Platform.OS !== 'web' ? (
+        <MapView
+          ref={mapRef}
+          style={{ flex: 1 }}
+          region={state.region}
+          showsUserLocation={true}
+          followsUserLocation={state.isNavigating}
+          showsMyLocationButton={true}
+          minZoomLevel={14}
+          maxZoomLevel={20}
+          mapType="satellite"
+          onRegionChangeComplete={(region) => setState(prev => ({ ...prev, region }))}
+        >
+          {state.coords && (
+            <Marker
+              coordinate={{
+                latitude: state.coords.latitude,
+                longitude: state.coords.longitude,
+              }}
+              title={destination.name}
+              description="Your destination"
+              pinColor="red"
+            />
+          )}
 
-        {state.routeCoordinates.length > 1 && (
-          <Polyline
-            coordinates={state.routeCoordinates}
-            strokeColor="#FF0000"
-            strokeWidth={4}
-            lineDashPattern={state.isNavigating ? null : [10, 10]}
-          />
-        )}
-      </MapView>
+          {state.routeCoordinates.length > 1 && (
+            <Polyline
+              coordinates={state.routeCoordinates}
+              strokeColor="#FF0000"
+              strokeWidth={4}
+              lineDashPattern={state.isNavigating ? null : [10, 10]}
+            />
+          )}
+        </MapView>
+      ) : (
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#f0f0f0' }}>
+          <Text style={{ fontSize: 18, color: '#666', textAlign: 'center', marginBottom: 20 }}>
+            🗺️ Map View
+          </Text>
+          <Text style={{ fontSize: 16, color: '#333', textAlign: 'center', marginBottom: 10 }}>
+            Destination: {destination.name}
+          </Text>
+          <Text style={{ fontSize: 14, color: '#666', textAlign: 'center' }}>
+            Maps are not available on web platform.{'\n'}
+            Please use the mobile app for full navigation features.
+          </Text>
+        </View>
+      )}
 
       {!state.isNavigating && state.coords && state.userLocation && (
         <TouchableOpacity
