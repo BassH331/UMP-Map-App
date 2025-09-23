@@ -16,9 +16,8 @@ export default function FoodScreen() {
   return (
     name.includes('admin') ||
     name.includes('10') ||
-    name.includes('9') ||
-    name.includes('6') ||
-    name.includes('office')
+    name.includes('19') ||
+    name.includes('HALL')
     );
 });
 

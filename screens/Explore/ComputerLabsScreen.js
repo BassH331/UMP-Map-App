@@ -11,14 +11,15 @@ export default function ComputerLabsScreen() {
   const navigation = useNavigation();
 
   // Filter based on keywords in the name
-  const foodBuildings = buildings.filter((b) => {
-  const name = b.name?.toLowerCase() || '';
-  return (
-    name.includes('computer') ||
-    name.includes('lab') 
-    
+  const computerLabBuildings = buildings.filter((b) => {
+    const name = b.name?.toLowerCase() || '';
+    return (
+      name.includes('computer') ||
+      name.includes('lab') ||
+      name.includes('ict') ||
+      name.includes('technology')
     );
-});
+  });
 
 
   const handleNavigate = (buildingName) => {
@@ -37,14 +38,14 @@ export default function ComputerLabsScreen() {
 
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 20 }}>
-      {foodBuildings.length > 0 ? (
-        foodBuildings.map((item) => (
+      {computerLabBuildings.length > 0 ? (
+        computerLabBuildings.map((item) => (
           <BuildingCard
             key={item._id}
             item={item}
-            isExpanded={expandedCardId === item.id}
+            isExpanded={expandedCardId === item._id}
             onToggleExpand={() =>
-              setExpandedCardId(expandedCardId === item.id ? null : item.id)
+              setExpandedCardId(expandedCardId === item._id ? null : item._id)
             }
             onNavigate={() => handleNavigate(item.name)} // ✅ Pass to DirectionsScreen
           />

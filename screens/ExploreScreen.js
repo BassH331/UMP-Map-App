@@ -1,55 +1,54 @@
 import * as React from 'react';
-import { View, Text, Image, StyleSheet, ScrollView, TouchableOpacity, Dimensions } from 'react-native';
+import { View, Text, Image, StyleSheet, ScrollView, TouchableOpacity, Dimensions, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
 import Swiper from 'react-native-swiper'; // Install with: npm install react-native-swiper
+import useBuildings from '../hooks/useBuildings';
 
 const { width } = Dimensions.get('window');
 
-const serviceData = [
-  {
-    id: 1,
-    title: 'RESEARCH BUILDING',
-    images: [
-      'https://th.bing.com/th/id/R.1952828c9802c58943485dc1f772f49f?rik=E6t5ZFvHflHAFw&pid=ImgRaw&r=0',
-      'https://images.unsplash.com/photo-1563986768609-322da13575f3?ixlib=rb-1.2.1&auto=format&fit=crop&w=500&q=60',
-      'https://images.unsplash.com/photo-1532094349884-543bc11b234d?ixlib=rb-1.2.1&auto=format&fit=crop&w=500&q=60'
-    ],
-    description: 'State-of-the-art research facilities for all departments with 24/7 access for authorized personnel.',
-  },
-  {
-    id: 2,
-    title: 'HOTEL',
-    images: [
-      'https://th.bing.com/th/id/R.1952828c9802c58943485dc1f772f49f?rik=E6t5ZFvHflHAFw&pid=ImgRaw&r=0',
-      'https://images.unsplash.com/photo-1566073771259-6a8506099945?ixlib=rb-1.2.1&auto=format&fit=crop&w=500&q=60',
-      'https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?ixlib=rb-1.2.1&auto=format&fit=crop&w=500&q=60'
-    ],
-    description: 'Comfortable accommodations for visitors and guests with premium amenities and conference facilities.',
-  },
-  {
-    id: 3,
-    title: 'FARM',
-    images: [
-      'https://th.bing.com/th/id/R.1952828c9802c58943485dc1f772f49f?rik=E6t5ZFvHflHAFw&pid=ImgRaw&r=0',
-      'https://images.unsplash.com/photo-1500382017468-9049fed747ef?ixlib=rb-1.2.1&auto=format&fit=crop&w=500&q=60',
-      'https://images.unsplash.com/photo-1500595046743-cd271d694d30?ixlib=rb-1.2.1&auto=format&fit=crop&w=500&q=60'
-    ],
-    description: 'Agricultural research and sustainable farming practices across 50 acres of experimental fields.',
-  },
-  {
-    id: 4,
-    title: 'SPORTS FIELD',
-    images: [
-      'https://th.bing.com/th/id/R.1952828c9802c58943485dc1f772f49f?rik=E6t5ZFvHflHAFw&pid=ImgRaw&r=0',
-      'https://images.unsplash.com/photo-1543357486-c250b47c20ef?ixlib=rb-1.2.1&auto=format&fit=crop&w=500&q=60',
-      'https://images.unsplash.com/photo-1547347298-4074fc3086f0?ixlib=rb-1.2.1&auto=format&fit=crop&w=500&q=60'
-    ],
-    description: 'Olympic-standard sports facilities for all athletes including track, field, and indoor courts.',
-  },
-];
 
-export default function HomeScreen() {
+
+export default function ExploreScreen() {
   const [expandedCards, setExpandedCards] = React.useState({});
+  const { buildings, loading } = useBuildings();
+  const navigation = useNavigation();
+
+  // Define categories to filter buildings
+  const categories = [
+    {
+      id: 1,
+      title: 'RESEARCH BUILDING',
+      keywords: ['research', 'lab', 'laboratory'],
+      description: 'State-of-the-art research facilities for all departments with 24/7 access for authorized personnel.',
+    },
+    {
+      id: 2,
+      title: 'HOTEL',
+      keywords: ['hotel', 'accommodation', 'guest'],
+      description: 'Comfortable accommodations for visitors and guests with premium amenities and conference facilities.',
+    },
+    {
+      id: 3,
+      title: 'FARM',
+      keywords: ['farm', 'agriculture', 'farming'],
+      description: 'Agricultural research and sustainable farming practices across 50 acres of experimental fields.',
+    },
+    {
+      id: 4,
+      title: 'SPORTS FIELD',
+      keywords: ['sport', 'field', 'stadium', 'gym', 'court'],
+      description: 'Olympic-standard sports facilities for all athletes including track, field, and indoor courts.',
+    },
+  ];
+
+  // Filter buildings for each category
+  const getCategoryBuildings = (keywords) => {
+    return buildings.filter((building) => {
+      const name = building.name?.toLowerCase() || '';
+      return keywords.some(keyword => name.includes(keyword.toLowerCase()));
+    });
+  };
 
   const toggleDescription = (id) => {
     setExpandedCards(prev => ({
@@ -58,72 +57,130 @@ export default function HomeScreen() {
     }));
   };
 
-  const getDirections = (service) => {
-    console.log(`Getting directions to ${service.title}`);
+  const getDirections = (category) => {
+    const categoryBuildings = getCategoryBuildings(category.keywords);
+    if (categoryBuildings.length > 0) {
+      // Navigate to the first building found in this category
+      navigation.navigate('Directions', {
+        destination: { 
+          name: categoryBuildings[0].name,
+          ...categoryBuildings[0]
+        },
+      });
+    } else {
+      console.log(`No buildings found for ${category.title}`);
+    }
   };
+
+  if (loading) {
+    return (
+      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
+        <ActivityIndicator size="large" color="#f3682b" />
+        <Text style={{ marginTop: 10, color: '#666' }}>Loading buildings...</Text>
+      </View>
+    );
+  }
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.header}>EXPLORE MORE:</Text>
       <View style={styles.gridContainer}>
-        {serviceData.map((service) => (
-          <View key={service.id} style={styles.card}>
-            <View style={styles.sliderContainer}>
-              <Swiper
-                style={styles.wrapper}
-                showsButtons={false}
-                showsPagination={true}
-                dotStyle={styles.dot}
-                activeDotStyle={styles.activeDot}
-                paginationStyle={styles.pagination}
-              >
-                {service.images.map((imageUri, index) => (
-                  <View key={index} style={styles.slide}>
-                    <Image
-                      source={{ uri: imageUri }}
-                      style={styles.cardImage}
-                      resizeMode="cover"
-                    />
-                  </View>
-                ))}
-              </Swiper>
-            </View>
-            
-            <View style={styles.cardContent}>
-              <Text style={styles.cardTitle}>{service.title}</Text>
+        {categories.map((category) => {
+          const categoryBuildings = getCategoryBuildings(category.keywords);
+          const hasBuildings = categoryBuildings.length > 0;
+          
+          return (
+            <View key={category.id} style={styles.card}>
+              <View style={styles.sliderContainer}>
+                <Swiper
+                  style={styles.wrapper}
+                  showsButtons={false}
+                  showsPagination={true}
+                  dotStyle={styles.dot}
+                  activeDotStyle={styles.activeDot}
+                  paginationStyle={styles.pagination}
+                >
+                  {/* Use first building's image if available, otherwise use placeholder */}
+                  {hasBuildings && categoryBuildings[0].image ? (
+                    <View style={styles.slide}>
+                      <Image
+                        source={{ uri: categoryBuildings[0].image }}
+                        style={styles.cardImage}
+                        resizeMode="cover"
+                      />
+                    </View>
+                  ) : (
+                    <View style={styles.slide}>
+                      <View style={[styles.cardImage, styles.placeholderImage]}>
+                        <Ionicons name="business" size={50} color="#ccc" />
+                        <Text style={styles.placeholderText}>{category.title}</Text>
+                      </View>
+                    </View>
+                  )}
+                </Swiper>
+              </View>
               
-              {expandedCards[service.id] && (
-                <Text style={styles.descriptionText}>
-                  {service.description}
+              <View style={styles.cardContent}>
+                <Text style={styles.cardTitle}>
+                  {category.title} {hasBuildings && `(${categoryBuildings.length})`}
                 </Text>
-              )}
-              
-              <View style={styles.buttonContainer}>
-                <TouchableOpacity 
-                  style={styles.toggleButton}
-                  onPress={() => toggleDescription(service.id)}
-                >
-                  <Ionicons 
-                    name={expandedCards[service.id] ? "chevron-up" : "chevron-down"} 
-                    size={20} 
-                    color="#3498db" 
-                  />
-                  <Text style={styles.toggleButtonText}>
-                    {expandedCards[service.id] ? "Hide Details" : "View Details"}
-                  </Text>
-                </TouchableOpacity>
                 
-                <TouchableOpacity 
-                  style={styles.directionsButton}
-                  onPress={() => getDirections(service)}
-                >
-                  <Ionicons name="navigate" size={18} color="white" />
-                  <Text style={styles.buttonText}>Directions</Text>
-                </TouchableOpacity>
+                {expandedCards[category.id] && (
+                  <View>
+                    <Text style={styles.descriptionText}>
+                      {category.description}
+                    </Text>
+                    {hasBuildings && (
+                      <View style={styles.buildingsList}>
+                        <Text style={styles.buildingsHeader}>Available buildings:</Text>
+                        {categoryBuildings.slice(0, 3).map((building, index) => (
+                          <Text key={index} style={styles.buildingName}>
+                            • {building.name}
+                          </Text>
+                        ))}
+                        {categoryBuildings.length > 3 && (
+                          <Text style={styles.moreBuildings}>
+                            +{categoryBuildings.length - 3} more...
+                          </Text>
+                        )}
+                      </View>
+                    )}
+                  </View>
+                )}
+                
+                <View style={styles.buttonContainer}>
+                  <TouchableOpacity 
+                    style={styles.toggleButton}
+                    onPress={() => toggleDescription(category.id)}
+                  >
+                    <Ionicons 
+                      name={expandedCards[category.id] ? "chevron-up" : "chevron-down"} 
+                      size={20} 
+                      color="#3498db" 
+                    />
+                    <Text style={styles.toggleButtonText}>
+                      {expandedCards[category.id] ? "Hide Details" : "View Details"}
+                    </Text>
+                  </TouchableOpacity>
+                  
+                  <TouchableOpacity 
+                    style={[
+                      styles.directionsButton, 
+                      !hasBuildings && styles.disabledButton
+                    ]}
+                    onPress={() => hasBuildings && getDirections(category)}
+                    disabled={!hasBuildings}
+                  >
+                    <Ionicons name="navigate" size={18} color="white" />
+                    <Text style={styles.buttonText}>
+                      {hasBuildings ? "Directions" : "Not Available"}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             </View>
-          </View>
-        ))}
+          );
+        })}
       </View>
     </ScrollView>
   );
@@ -174,6 +231,17 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  placeholderImage: {
+    backgroundColor: '#f0f0f0',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  placeholderText: {
+    marginTop: 10,
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#999',
+  },
   pagination: {
     bottom: 10,
   },
@@ -206,6 +274,29 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     lineHeight: 20,
   },
+  buildingsList: {
+    marginTop: 10,
+    padding: 10,
+    backgroundColor: '#f8f9fa',
+    borderRadius: 5,
+  },
+  buildingsHeader: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: '#333',
+    marginBottom: 5,
+  },
+  buildingName: {
+    fontSize: 13,
+    color: '#555',
+    marginBottom: 2,
+  },
+  moreBuildings: {
+    fontSize: 13,
+    color: '#888',
+    fontStyle: 'italic',
+    marginTop: 3,
+  },
   buttonContainer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -235,6 +326,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 15,
     borderRadius: 5,
     flex: 1,
+  },
+  disabledButton: {
+    backgroundColor: '#95a5a6',
   },
   buttonText: {
     color: 'white',

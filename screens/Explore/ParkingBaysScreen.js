@@ -11,17 +11,18 @@ export default function ParkingBaysScreen() {
   const navigation = useNavigation();
 
   // Filter based on keywords in the name
-  const foodBuildings = buildings.filter((b) => {
-  const name = b.name?.toLowerCase() || '';
-  return (
-    name.includes('park') ||
-    name.includes('parking') ||
-    name.includes('bay') ||
-    name.includes('lot') ||
-    name.includes('parkinglot') ||
-    name.includes('car park')
-  );
-});
+  const parkingBuildings = buildings.filter((b) => {
+    const name = b.name?.toLowerCase() || '';
+    return (
+      name.includes('park') ||
+      name.includes('parking') ||
+      name.includes('bay') ||
+      name.includes('lot') ||
+      name.includes('parkinglot') ||
+      name.includes('car park')||
+      name.includes('Packing Next to MultiPurpose')
+    );
+  });
 
 
   const handleNavigate = (buildingName) => {
@@ -40,14 +41,14 @@ export default function ParkingBaysScreen() {
 
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 20 }}>
-      {foodBuildings.length > 0 ? (
-        foodBuildings.map((item) => (
+      {parkingBuildings.length > 0 ? (
+        parkingBuildings.map((item) => (
           <BuildingCard
             key={item._id}
             item={item}
-            isExpanded={expandedCardId === item.id}
+            isExpanded={expandedCardId === item._id}
             onToggleExpand={() =>
-              setExpandedCardId(expandedCardId === item.id ? null : item.id)
+              setExpandedCardId(expandedCardId === item._id ? null : item._id)
             }
             onNavigate={() => handleNavigate(item.name)} // ✅ Pass to DirectionsScreen
           />

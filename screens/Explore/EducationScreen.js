@@ -19,9 +19,10 @@ export default function EducationScreen() {
    // name.includes('library') ||
     name.includes('study') ||
     name.includes('auditorium')||
-    name.includes('hall') ||
+    //name.includes('hall') ||
     //name.includes('lab')||
-    name.includes('hospitality building')
+    name.includes('hospitality building')||
+    name.includes('multi')
     );
 });
 

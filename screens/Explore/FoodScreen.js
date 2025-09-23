@@ -13,9 +13,10 @@ export default function FoodScreen() {
   const foodBuildings = buildings.filter((b) => {
     const name = b.name?.toLowerCase() || '';
     return (
-      name.includes('dinning') ||
       name.includes('cafeteria') ||
-      name.includes('food')
+      name.includes('food') ||
+      name.includes('dining') ||
+      name.includes('tuckshop')
     );
   });
 
