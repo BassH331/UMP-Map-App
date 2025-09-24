@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState } from 'react';
+import React from 'react';
 import { createDrawerNavigator } from '@react-navigation/drawer';
 import {
   View,
@@ -21,29 +21,7 @@ import {
 import { Image } from 'react-native';
 import SettingsScreen from '../screens/SettingsScreen';
 import FavoritesScreen from '../screens/FavoritesScreen'; // Import FavoritesScreen
-
-// Create a context for search functionality
-const SearchContext = createContext();
-
-// Provider component to share search state
-export const SearchProvider = ({ children }) => {
-  const [searchQuery, setSearchQuery] = useState('');
-  
-  return (
-    <SearchContext.Provider value={{ searchQuery, setSearchQuery }}>
-      {children}
-    </SearchContext.Provider>
-  );
-};
-
-// Hook to use search context
-export const useSearch = () => {
-  const context = useContext(SearchContext);
-  if (!context) {
-    throw new Error('useSearch must be used within a SearchProvider');
-  }
-  return context;
-};
+import { SearchProvider, useSearch } from '../contexts/SearchContext';
 
 // Function to create the search bar for the header
 function SearchBar({ navigation }) {

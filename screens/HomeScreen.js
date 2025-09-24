@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import * as Location from 'expo-location';
 import { MapView, Marker, Polyline } from '../components/MapComponents';
-import { useSearch } from '../navigation/drawer_nav';
+import { useSearch } from '../contexts/SearchContext';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { fetchAllCoordinates } from '../api/coordinates.js';
 import { LOCAL_ROUTES } from '../data/routesData';
