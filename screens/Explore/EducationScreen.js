@@ -16,10 +16,11 @@ export default function EducationScreen() {
   return (
     name.includes('education') ||
     name.includes('lecture') ||
-   // name.includes('library') ||
+    name.includes('4') ||
+    
     name.includes('study') ||
     name.includes('auditorium')||
-    //name.includes('hall') ||
+    name.includes('ive') ||
     //name.includes('lab')||
     name.includes('hospitality building')||
     name.includes('multi')

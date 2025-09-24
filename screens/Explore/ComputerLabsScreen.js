@@ -15,8 +15,8 @@ export default function ComputerLabsScreen() {
     const name = b.name?.toLowerCase() || '';
     return (
       name.includes('computer') ||
-      name.includes('lab') ||
-      name.includes('ict') ||
+     // name.includes('lab') ||
+     // name.includes('ict') ||
       name.includes('technology')
     );
   });
