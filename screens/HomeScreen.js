@@ -13,42 +13,12 @@ import * as Location from 'expo-location';
 import { MapView, Marker, Polyline } from '../components/MapComponents';
 import { useSearch } from '../contexts/SearchContext';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { fetchAllCoordinates } from '../api/coordinates.js';
-import { LOCAL_ROUTES } from '../data/routesData';
+import { fetchAllCoordinates } from '../api/coordinates';
 
 export default function HomeScreen() {
   const { searchQuery, setSearchQuery } = useSearch();
   const navigation = useNavigation();
   const route = useRoute();
-  const [venues, setVenues] = useState([]);
-
-  useEffect(() => {
-    const loadBuildings = async () => {
-      try {
-        console.log('🕵️ Attempting to load all buildings...');
-        const data = await fetchAllCoordinates();
-        console.log('✅ Received buildings data:', data);
-
-        const formatted = data.map(building => {
-          const lat = building.latitude;
-          const lng = building.longitude;
-          console.log(`📍 Building: ${building.name}, Lat: ${lat}, Lng: ${lng}`);
-
-          return {
-            ...building,
-            coords: { lat, lng }
-          };
-        });
-
-        setVenues(formatted);
-        console.log('🏁 All venues set successfully.');
-      } catch (err) {
-        console.error('❌ Error fetching buildings in useEffect:', err.message);
-      }
-    };
-
-    loadBuildings();
-  }, []);
 
   const [region, setRegion] = useState({
     latitude: -25.43652,
@@ -66,6 +36,22 @@ export default function HomeScreen() {
   const [currentSpeed, setCurrentSpeed] = useState(0);
   const [distanceToDestination, setDistanceToDestination] = useState(null);
   const [locationAccuracy, setLocationAccuracy] = useState(null);
+  const [venues, setVenues] = useState([]);
+
+  // Load venues from API
+  useEffect(() => {
+    const loadVenues = async () => {
+      try {
+        const venueData = await fetchAllCoordinates();
+        setVenues(venueData);
+      } catch (error) {
+        console.error('Error loading venues:', error);
+        // Fallback to empty array if API fails
+        setVenues([]);
+      }
+    };
+    loadVenues();
+  }, []);
 
   // Handle navigation from Education screen
   useEffect(() => {
@@ -103,9 +89,9 @@ export default function HomeScreen() {
 
         const watcher = await Location.watchPositionAsync(
           {
-            accuracy: Location.Accuracy.BestForNavigation,
-            timeInterval: 1000,
-            distanceInterval: 1,
+            accuracy: Location.Accuracy.Balanced,
+            timeInterval: 3000,
+            distanceInterval: 5,
           },
           (newLocation) => {
             const { latitude: newLat, longitude: newLng, speed, accuracy } = newLocation.coords;
@@ -115,6 +101,7 @@ export default function HomeScreen() {
             setLocationAccuracy(accuracy);
             setCurrentSpeed(speed ? Math.round(speed * 3.6) : 0);
 
+            // Only update map region when actively navigating
             if (selectedVenue && isNavigating) {
               updateNavigationInfo(newLocationData);
               setRegion(prevRegion => ({
@@ -158,29 +145,6 @@ export default function HomeScreen() {
     setShowSearchResults(false);
   };
 
-  const findNearestBuilding = (location, buildings) => {
-    let closest = null;
-    let minDistance = Infinity;
-
-    for (const building of buildings) {
-      if (!building?.coords?.lat || !building?.coords?.lng) continue;
-
-      const dist = calculateDistance(
-        location.latitude,
-        location.longitude,
-        building.coords.lat,
-        building.coords.lng
-      );
-
-      if (dist < minDistance) {
-        minDistance = dist;
-        closest = building;
-      }
-    }
-
-    return minDistance <= 30 ? closest : null;
-  };
-
   const getRoute = async (destination) => {
     if (!userLocation) {
       Alert.alert('Error', 'User location not available');
@@ -188,36 +152,11 @@ export default function HomeScreen() {
     }
 
     try {
-      // First try to find a local route
-      const closestBuilding = findNearestBuilding(userLocation, venues);
-
-      if (closestBuilding && closestBuilding.name && destination?.name) {
-        const startKeyword = extractKeyword(closestBuilding.name);
-        const endKeyword = extractKeyword(destination.name);
-        const routeName = `${startKeyword} to ${endKeyword}`.toLowerCase().trim();
-
-        console.log('🧭 Searching for local route:', routeName);
-
-        const routeData = LOCAL_ROUTES.find(r =>
-          r.name.toLowerCase().trim() === routeName
-        );
-
-        if (routeData?.coordinates?.length) {
-          const formattedRoute = routeData.coordinates.map((coord) => ({
-            latitude: coord.lat,
-            longitude: coord.lng
-          }));
-          console.log('🧩 Using local route coordinates');
-          setRouteCoordinates(formattedRoute);
-          return;
-        }
-      }
-
-      // If no local route found, fall back to OpenRouteService API
-      console.log('🌍 Falling back to OpenRouteService API');
-      const API_KEY =  'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjY3MjZjZDdkY2M3ZjQ1ODViNGM5MzU2YTFlODk2NWM4IiwiaCI6Im11cm11cjY0In0='; // Replace with your actual API key
+      // Use OpenRouteService API exclusively
+      console.log('🌍 Using OpenRouteService API for routing');
+      const API_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjY3MjZjZDdkY2M3ZjQ1ODViNGM5MzU2YTFlODk2NWM4IiwiaCI6Im11cm11cjY0In0='; // Replace with your actual API key
       const response = await fetch(
-        `https://api.openrouteservice.org/v2/directions/foot-walking?api_key=${API_KEY}&start=${userLocation.longitude},${userLocation.latitude}&end=${destination.coords.lng},${destination.coords.lat}`
+        `https://api.openrouteservice.org/v2/directions/foot-walking?api_key=${API_KEY}&start=${userLocation.longitude},${userLocation.latitude}&end=${destination.longitude},${destination.latitude}`
       );
       
       const data = await response.json();
@@ -232,39 +171,23 @@ export default function HomeScreen() {
         throw new Error('No route found from OpenRouteService');
       }
     } catch (error) {
-      console.warn('⚠️ Final route fallback to straight line:', error.message);
-      drawStraightLine(destination);
+      console.error('❌ Error fetching route from OpenRouteService:', error.message);
+      Alert.alert('Error', 'Unable to fetch route. Please try again.');
     }
   };
 
-  const drawStraightLine = (destination) => {
-    if (!userLocation) return;
-    setRouteCoordinates([
-      { latitude: userLocation.latitude, longitude: userLocation.longitude },
-      { latitude: destination.coords.lat, longitude: destination.coords.lng },
-    ]);
-  };
-
+  // Helper function to calculate distance between two coordinates
   const calculateDistance = (lat1, lon1, lat2, lon2) => {
-    const R = 6371;
+    const R = 6371; // Radius of the Earth in kilometers
     const dLat = (lat2 - lat1) * Math.PI / 180;
     const dLon = (lon2 - lon1) * Math.PI / 180;
-    const a =
-      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-      Math.sin(dLon / 2) * Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    const d = R * c * 1000;
-    return Math.round(d);
-  };
-
-  const extractKeyword = (name = '') => {
-    const importantWords = name.toLowerCase().split(' ')
-      .filter(word =>
-        word.length > 3 &&
-        !['building', 'block', 'hall', 'side', 'residence', 'res'].includes(word)
-      );
-    return importantWords[0] || name.toLowerCase();
+    const a = 
+      Math.sin(dLat/2) * Math.sin(dLat/2) +
+      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * 
+      Math.sin(dLon/2) * Math.sin(dLon/2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    const distance = R * c * 1000; // Distance in meters
+    return distance;
   };
 
   const handleVenueSelect = (venue) => {
@@ -276,8 +199,8 @@ export default function HomeScreen() {
     const distance = calculateDistance(
       currentLocation.latitude,
       currentLocation.longitude,
-      selectedVenue.coords.lat,
-      selectedVenue.coords.lng
+      selectedVenue.latitude,
+      selectedVenue.longitude
     );
     setDistanceToDestination(distance);
 
@@ -296,7 +219,7 @@ export default function HomeScreen() {
   };
 
   const startNavigation = (venue) => {
-    if (!venue?.coords?.lat || !venue?.coords?.lng) {
+    if (!venue?.latitude || !venue?.longitude) {
       Alert.alert("Invalid Location", "This venue doesn't have valid coordinates.");
       return;
     }
@@ -347,9 +270,9 @@ export default function HomeScreen() {
           maxZoomLevel={20}
           mapType="satellite"
         >
-          {venues.map((venue, index) => {
-            const lat = venue?.coords?.lat;
-            const lng = venue?.coords?.lng;
+          {(searchResults.length > 0 ? searchResults : venues).map((venue, index) => {
+            const lat = venue?.latitude;
+            const lng = venue?.longitude;
 
             if (
               typeof lat !== 'number' ||
@@ -373,13 +296,16 @@ export default function HomeScreen() {
           })}
 
           {routeCoordinates.length > 0 && (
-            <Polyline
-              coordinates={routeCoordinates}
-              strokeColor="#FF0000"
-              strokeWidth={5}
-              latitudeDelta={0.0005}
-              longitudeDelta={0.0005}
-            />
+            <>
+              <Polyline
+                coordinates={routeCoordinates}
+                strokeColor="#FF0000"
+                strokeWidth={5}
+                latitudeDelta={0.0005}
+                longitudeDelta={0.0005}
+              />
+
+            </>
           )}
         </MapView>
       ) : (
@@ -388,7 +314,7 @@ export default function HomeScreen() {
             🗺️ UMP Campus Map
           </Text>
           <Text style={{ fontSize: 16, color: '#333', textAlign: 'center', marginBottom: 10 }}>
-            {venues.length} locations available
+            {searchResults.length} locations available
           </Text>
           <Text style={{ fontSize: 14, color: '#666', textAlign: 'center' }}>
             Maps are not available on web platform.{'\n'}
@@ -474,8 +400,8 @@ export default function HomeScreen() {
                       {calculateDistance(
                         userLocation.latitude,
                         userLocation.longitude,
-                        venue.coords.lat,
-                        venue.coords.lng
+                        venue.latitude,
+                        venue.longitude
                       )}m away
                     </Text>
                   )}
