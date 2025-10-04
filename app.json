@@ -21,6 +21,13 @@
         {
           "locationAlwaysAndWhenInUsePermission": "Allow $(PRODUCT_NAME) to use your location."
         }
+      ],
+      [
+        "@logrocket/react-native",
+        {
+          "organization": "nfmlrd",
+          "project": "ump-map"
+        }
       ]
     ],
     "extra": {
