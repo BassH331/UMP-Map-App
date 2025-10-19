@@ -17,12 +17,14 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { fetchCoordinateByName } from '../api/coordinates';
 import * as Location from 'expo-location';
 import { MapView, Marker, Polyline } from '../components/MapComponents';
+import { useSettings } from '../contexts/SettingsContext';
 
 export default function DirectionsScreen({ route }) {
   const navigation = useNavigation();
   const { destination } = route.params;
   const mapRef = useRef(null);
   const apiTimeout = useRef(null);
+  const { autoZoom, mapViewType, showBuildingNames } = useSettings();
 
   // Get screen dimensions
   const screenWidth = Dimensions.get('window').width;
@@ -207,15 +209,24 @@ export default function DirectionsScreen({ route }) {
                   prev.coords.longitude
                 );
 
-                // Only update region during active navigation, not for manual exploration
-                return {
+                const next = {
                   ...prev,
                   userLocation: coords,
                   accuracy: coords.accuracy,
                   speed: coords.speed ? Math.round(coords.speed * 3.6) : 0,
                   distance,
-                  // Remove automatic region updates to allow manual map exploration
                 };
+
+                if (prev.isNavigating && autoZoom) {
+                  next.region = {
+                    latitude: coords.latitude,
+                    longitude: coords.longitude,
+                    latitudeDelta: prev.region.latitudeDelta,
+                    longitudeDelta: prev.region.longitudeDelta,
+                  };
+                }
+
+                return next;
               });
             } catch (error) {
               console.error('Error processing location update:', error);
@@ -447,7 +458,7 @@ export default function DirectionsScreen({ route }) {
           showsMyLocationButton={true}
           minZoomLevel={14}
           maxZoomLevel={20}
-          mapType="satellite"
+          mapType={mapViewType}
           onRegionChangeComplete={(region) => setState(prev => ({ ...prev, region }))}
         >
 
@@ -458,8 +469,8 @@ export default function DirectionsScreen({ route }) {
                 latitude: state.coords.latitude,
                 longitude: state.coords.longitude,
               }}
-              title={destination.name}
-              description="Your destination"
+              title={showBuildingNames ? destination.name : undefined}
+              description={showBuildingNames ? 'Your destination' : undefined}
               pinColor="red"
             />
           )}

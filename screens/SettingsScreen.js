@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { View, Text, Switch, Button, StyleSheet, Alert, TouchableOpacity } from 'react-native';
+import { useSettings } from '../contexts/SettingsContext';
 
 const defaultSettings = {
   darkMode: false,
@@ -9,27 +10,18 @@ const defaultSettings = {
 };
 
 export default function SettingsScreen() {
-  const [darkMode, setDarkMode] = useState(defaultSettings.darkMode);
-  const [autoZoom, setAutoZoom] = useState(defaultSettings.autoZoom);
-  const [showBuildingNames, setShowBuildingNames] = useState(defaultSettings.showBuildingNames);
-  const [mapViewType, setMapViewType] = useState(defaultSettings.mapViewType);
+  const { 
+    darkMode, setDarkMode,
+    autoZoom, setAutoZoom,
+    showBuildingNames, setShowBuildingNames,
+    mapViewType, setMapViewType,
+    resetSettings: resetSettingsContext,
+  } = useSettings();
 
   const resetSettings = () => {
     Alert.alert('Reset Settings', 'Are you sure you want to reset to default settings?', [
-      {
-        text: 'Cancel',
-        style: 'cancel',
-      },
-      {
-        text: 'Reset',
-        style: 'destructive',
-        onPress: () => {
-          setDarkMode(defaultSettings.darkMode);
-          setAutoZoom(defaultSettings.autoZoom);
-          setShowBuildingNames(defaultSettings.showBuildingNames);
-          setMapViewType(defaultSettings.mapViewType);
-        },
-      },
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Reset', style: 'destructive', onPress: () => { resetSettingsContext(); } },
     ]);
   };
 

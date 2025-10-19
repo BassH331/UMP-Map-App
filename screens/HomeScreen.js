@@ -14,11 +14,14 @@ import { MapView, Marker, Polyline } from '../components/MapComponents';
 import { useSearch } from '../contexts/SearchContext';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { fetchAllCoordinates } from '../api/coordinates';
+import { useSettings } from '../contexts/SettingsContext';
+import NavigationPanel from '../components/NavigationPanel';
 
 export default function HomeScreen() {
   const { searchQuery, setSearchQuery } = useSearch();
   const navigation = useNavigation();
   const route = useRoute();
+  const { autoZoom, mapViewType, showBuildingNames } = useSettings();
 
   const [region, setRegion] = useState({
     latitude: -25.43652,
@@ -37,6 +40,7 @@ export default function HomeScreen() {
   const [distanceToDestination, setDistanceToDestination] = useState(null);
   const [locationAccuracy, setLocationAccuracy] = useState(null);
   const [venues, setVenues] = useState([]);
+  const [panelVisible, setPanelVisible] = useState(true);
 
   // Load venues from API
   useEffect(() => {
@@ -101,8 +105,8 @@ export default function HomeScreen() {
             setLocationAccuracy(accuracy);
             setCurrentSpeed(speed ? Math.round(speed * 3.6) : 0);
 
-            // Only update map region when actively navigating
-            if (selectedVenue && isNavigating) {
+            // Only update map region when actively navigating and auto-zoom is enabled
+            if (selectedVenue && isNavigating && autoZoom) {
               updateNavigationInfo(newLocationData);
               setRegion(prevRegion => ({
                 ...prevRegion,
@@ -268,7 +272,7 @@ export default function HomeScreen() {
           showsMyLocationButton={true}
           minZoomLevel={14}
           maxZoomLevel={20}
-          mapType="satellite"
+          mapType={mapViewType}
         >
           {(searchResults.length > 0 ? searchResults : venues).map((venue, index) => {
             const lat = venue?.latitude;
@@ -287,8 +291,8 @@ export default function HomeScreen() {
               <Marker
                 key={venue._id || index}
                 coordinate={{ latitude: lat, longitude: lng }}
-                title={venue.name}
-                description="Tap to start real-time navigation"
+                title={showBuildingNames ? venue.name : undefined}
+                description={showBuildingNames ? 'Tap to start real-time navigation' : undefined}
                 pinColor={selectedVenue?.name === venue.name ? 'red' : 'blue'}
                 onCalloutPress={() => handleVenueSelect(venue)}
               />
@@ -424,34 +428,17 @@ export default function HomeScreen() {
 
       {/* Navigation Info Panel */}
       {selectedVenue && isNavigating && (
-        <View style={styles.navigationInfo}>
-          <Text style={styles.navigationTitle}>🧭 Navigating to:</Text>
-          <Text style={styles.destinationText}>{selectedVenue.name}</Text>
-          <View style={styles.navigationStats}>
-            <View style={styles.statItem}>
-              <Text style={styles.statLabel}>Distance</Text>
-              <Text style={styles.statValue}>
-                {distanceToDestination ? `${distanceToDestination}m` : 'Calculating...'}
-              </Text>
-            </View>
-            <View style={styles.statItem}>
-              <Text style={styles.statLabel}>Speed</Text>
-              <Text style={styles.statValue}>{currentSpeed} km/h</Text>
-            </View>
-            <View style={styles.statItem}>
-              <Text style={styles.statLabel}>GPS Accuracy</Text>
-              <Text style={[styles.statValue, { color: getAccuracyColor() }]}>
-                ±{locationAccuracy ? Math.round(locationAccuracy) : '?'}m
-              </Text>
-            </View>
-          </View>
-          <TouchableOpacity
-            style={styles.stopNavigationButton}
-            onPress={stopNavigation}
-          >
-            <Text style={styles.stopNavigationText}>Stop Navigation</Text>
-          </TouchableOpacity>
-        </View>
+        <NavigationPanel
+          visible={panelVisible}
+          destinationName={selectedVenue.name}
+          distance={distanceToDestination}
+          speed={currentSpeed}
+          accuracy={locationAccuracy}
+          onStop={stopNavigation}
+          onHide={() => setPanelVisible(false)}
+          onShow={() => setPanelVisible(true)}
+          liveBadge={true}
+        />
       )}
 
       {/* Real-time GPS Indicator */}
