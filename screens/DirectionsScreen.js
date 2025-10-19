@@ -481,7 +481,6 @@ export default function DirectionsScreen({ route }) {
                 coordinates={state.routeCoordinates}
                 strokeColor="#FF0000"
                 strokeWidth={4}
-                lineDashPattern={state.isNavigating ? null : [10, 10]}
               />
 
             </>

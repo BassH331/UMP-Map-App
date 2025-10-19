@@ -268,7 +268,7 @@ export default function HomeScreen() {
           style={styles.map}
           region={region}
           showsUserLocation={true}
-          followUserLocation={isNavigating}
+          followsUserLocation={isNavigating}
           showsMyLocationButton={true}
           minZoomLevel={14}
           maxZoomLevel={20}
@@ -299,14 +299,12 @@ export default function HomeScreen() {
             );
           })}
 
-          {routeCoordinates.length > 0 && (
+          {routeCoordinates.length > 1 && (
             <>
               <Polyline
                 coordinates={routeCoordinates}
                 strokeColor="#FF0000"
                 strokeWidth={5}
-                latitudeDelta={0.0005}
-                longitudeDelta={0.0005}
               />
 
             </>
