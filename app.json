@@ -6,7 +6,7 @@
     "android": {
       "config": {
         "googleMaps": {
-          "apiKey": "AIzaSyCX27fC4MFFOqMbIfIlRSXNKaJTiDsdJ1A"
+          "apiKey": "AIzaSyBUU61-ImsO6WkXw_BGV4nADBu0IktNdUs"
         }
       },
       "package": "com.anonymous.umpmapapp",
@@ -28,18 +28,37 @@
           "organization": "nfmlrd",
           "project": "ump-map"
         }
-      ]
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "compileSdkVersion": 35,
+            "targetSdkVersion": 35,
+            "minSdkVersion": 23,
+            "packagingOptions": {
+              "pickFirst": [
+                "**/libc++_shared.so",
+                "**/libhermes.so",
+                "**/libjsc.so"
+              ]
+            }
+          }
+        }
+      ],
+      "expo-font"
     ],
-    "extra": {
-      "eas": {
-        "projectId": "22ebf351-0ab0-4f4a-9994-6c06190b8ed7"
-      }
-    },
     "ios": {
       "bundleIdentifier": "com.anonymous.umpmapapp",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "5b648b1d-9ec7-48e7-8e4f-582de646644a"
+      }
+    },
+    "owner": "bongza"
   }
 }

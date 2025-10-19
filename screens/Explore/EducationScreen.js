@@ -10,23 +10,32 @@ export default function EducationScreen() {
 
   const navigation = useNavigation();
 
-  // Filter based on keywords in the name
-  const foodBuildings = buildings.filter((b) => {
-  const name = b.name?.toLowerCase() || '';
-  return (
-    name.includes('education') ||
-    name.includes('lecture') ||
-    name.includes('4') ||
-    
-    name.includes('study') ||
-    name.includes('auditorium')||
-    name.includes('ive') ||
-    //name.includes('lab')||
-    name.includes('hospitality building')||
-    name.includes('multi')
-    );
-});
-
+ 
+  const foodBuildings = (() => {
+    const matches = buildings.filter((b) => {
+      const name = b.name?.toLowerCase() || '';
+      return (
+        name.includes('education') ||
+        name.includes('lecture') ||
+        name.includes('hall') ||
+        name.includes('4') ||
+        name.includes('study') ||
+        name.includes('auditorium')||
+        name.includes('ive') ||
+        name.includes('new')||
+        name.includes('hospitality building')||
+        name.includes('multi')
+      );
+    });
+    const normalizeName = (s) => s?.trim().toLowerCase().replace(/\s+/g, ' ');
+    const seen = new Set();
+    return matches.filter((b) => {
+      const key = normalizeName(b.name);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  })();
 
   const handleNavigate = (buildingName) => {
     navigation.navigate('Directions', {

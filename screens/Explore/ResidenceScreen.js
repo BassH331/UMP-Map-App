@@ -12,19 +12,47 @@ export default function ResidenceScreen() {
 
   // Filter based on keywords in the name
   const foodBuildings = buildings.filter((b) => {
-  const name = b.name?.toLowerCase() || '';
-  return (
-    name.includes('res') ||
-    name.includes('rooms') ||
-    name.includes('letaba') ||
-    name.includes('13') ||
-    name.includes('block') ||
-    name.includes('female') ||
-    name.includes('loskop') ||
-    name.includes('de kaap')
-  );
-});
+    const name = b.name?.toLowerCase() || '';
 
+    // Include specific residence blocks A/C/D/E/F even if 'res' not present
+    const blockLetters = ['a', 'c', 'd', 'e', 'f'];
+    const hasLetterBlock = blockLetters.some(letter =>
+      name.includes(`block ${letter}`) ||
+      name.includes(`res block ${letter}`) ||
+      name.includes(`residence block ${letter}`) ||
+      name.includes(`block ${letter} res`) ||
+      name.includes(`block ${letter} residence`)
+    );
+
+    // Re-add Building 7 Female Residence matching
+    const hasBuilding7Female = (
+      /\b(building\s*7|block\s*7|b7)\b/.test(name) &&
+      (name.includes('female') || name.includes('ladies') || name.includes('girls'))
+    );
+
+    const isResidence = (
+      hasLetterBlock ||
+      hasBuilding7Female ||
+      name.includes('residence') ||
+      name.includes('residences') ||
+      name.includes('res ') ||
+      name.includes('rooms') ||
+      name.includes('letaba') ||
+      name.includes('loskop') ||
+      name.includes('de kaap') ||
+      name.includes('female') ||
+      name.includes('13')
+    );
+
+    const isExcluded = (
+      name.includes('administration') ||
+      name.includes('admin') ||
+      name.includes('teaching') ||
+      name.includes('multi-purpose')
+    );
+
+    return isResidence && !isExcluded;
+  });
 
   const handleNavigate = (buildingName) => {
     navigation.navigate('Directions', {
