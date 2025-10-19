@@ -49,9 +49,9 @@ export default function EducationScreen() {
           <BuildingCard
             key={item._id}
             item={item}
-            isExpanded={expandedCardId === item.id}
+            isExpanded={expandedCardId === item._id}
             onToggleExpand={() =>
-              setExpandedCardId(expandedCardId === item.id ? null : item.id)
+              setExpandedCardId(expandedCardId === item._id ? null : item._id)
             }
             onNavigate={() => handleNavigate(item.name)} // ✅ Pass to DirectionsScreen
           />
