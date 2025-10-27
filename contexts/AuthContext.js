@@ -69,35 +69,32 @@ export function AuthProvider({ children }) {
     }
     setToken(data.token);
     setUser(data.user);
--    await SecureStore.setItemAsync('auth_token', data.token);
-+    await storage.set('auth_token', data.token);
+    await storage.set('auth_token', data.token)
   };
 
   const register = async (email, password, name) => {
-    setError(null);
+    setError(null)
     const res = await fetch(`${API_BASE_URL}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password, name }),
-    });
-    const data = await res.json();
+    })
+    const data = await res.json()
     if (!res.ok) {
-      const msg = data?.error || 'Registration failed';
-      setError(msg);
-      throw new Error(msg);
+      const msg = data?.error || 'Registration failed'
+      setError(msg)
+      throw new Error(msg)
     }
-    setToken(data.token);
-    setUser(data.user);
--    await SecureStore.setItemAsync('auth_token', data.token);
-+    await storage.set('auth_token', data.token);
+    setToken(data.token)
+    setUser(data.user)
+    await storage.set('auth_token', data.token)
   };
 
   const logout = async () => {
-    setUser(null);
-    setToken(null);
-    setError(null);
--    await SecureStore.deleteItemAsync('auth_token');
-+    await storage.remove('auth_token');
+    setUser(null)
+    setToken(null)
+    setError(null)
+    await storage.remove('auth_token')
   };
 
   const value = useMemo(

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, Image, StyleSheet, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { fetchBuildingImages } from './imageLinks'; // Adjust path as needed
+import GlowView from './GlowView';
 
 export default function BuildingCard({ item, isExpanded, onToggleExpand, onNavigate }) {
   const navigation = useNavigation();
@@ -35,43 +36,45 @@ export default function BuildingCard({ item, isExpanded, onToggleExpand, onNavig
   const fallbackImage = require('../Campus_img/Cafeteria_old_lib.jpg'); // Local fallback
 
   return (
-    <View key={item.id} style={styles.card}>
-      <Image
-        source={
-          imageUrl
-            ? { uri: imageUrl }
-            : item.imageurl
-              ? { uri: item.imageurl }
-              : fallbackImage
-        }
-        style={styles.image}
-      />
+    <GlowView borderRadius={16}>
+      <View key={item.id} style={styles.card}>
+        <Image
+          source={
+            imageUrl
+              ? { uri: imageUrl }
+              : item.imageurl
+                ? { uri: item.imageurl }
+                : fallbackImage
+          }
+          style={styles.image}
+        />
 
-      <View style={styles.cardContent}>
-        <Text style={styles.buildingName}>{item.name}</Text>
-        <Text style={styles.buildingType}>{item.type || 'Campus Building'}</Text>
-        <Text style={styles.buildingDistance}>{item.distance || '200m away'}</Text>
+        <View style={styles.cardContent}>
+          <Text style={styles.buildingName}>{item.name}</Text>
+          <Text style={styles.buildingType}>{item.type || 'Campus Building'}</Text>
+          <Text style={styles.buildingDistance}>{item.distance || '200m away'}</Text>
 
-        {isExpanded && (
-          <View style={styles.expandedContent}>
-            <Text style={styles.detailText}>{item.description || 'No description available'}</Text>
-            <Text style={styles.detailText}>Open Hours: {item.hours || '8:00 AM - 5:00 PM'}</Text>
-            <Text style={styles.detailText}>Contact: {item.contact || 'Not Available'}</Text>
+          {isExpanded && (
+            <View style={styles.expandedContent}>
+              <Text style={styles.detailText}>{item.description || 'No description available'}</Text>
+              <Text style={styles.detailText}>Open Hours: {item.hours || '8:00 AM - 5:00 PM'}</Text>
+              <Text style={styles.detailText}>Contact: {item.contact || 'Not Available'}</Text>
+            </View>
+          )}
+
+          <View style={styles.buttonRow}>
+            <TouchableOpacity style={styles.viewButton} onPress={onToggleExpand}>
+              <Text style={styles.viewButtonText}>
+                {isExpanded ? 'Hide' : 'View'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.navigateButton} onPress={onNavigate}>
+              <Text style={styles.navigateButtonText}>Navigate</Text>
+            </TouchableOpacity>
           </View>
-        )}
-
-        <View style={styles.buttonRow}>
-          <TouchableOpacity style={styles.viewButton} onPress={onToggleExpand}>
-            <Text style={styles.viewButtonText}>
-              {isExpanded ? 'Hide' : 'View'}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.navigateButton} onPress={onNavigate}>
-            <Text style={styles.navigateButtonText}>Navigate</Text>
-          </TouchableOpacity>
         </View>
       </View>
-    </View>
+    </GlowView>
   );
 }
 

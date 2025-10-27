@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import Swiper from 'react-native-swiper'; // Install with: npm install react-native-swiper
 import useBuildings from '../hooks/useBuildings';
+import GlowView from '../components/GlowView';
 
 const { width } = Dimensions.get('window');
 
@@ -90,36 +91,7 @@ export default function ExploreScreen() {
           const hasBuildings = categoryBuildings.length > 0;
           
           return (
-            <View key={category.id} style={styles.card}>
-              <View style={styles.sliderContainer}>
-                <Swiper
-                  style={styles.wrapper}
-                  showsButtons={false}
-                  showsPagination={true}
-                  dotStyle={styles.dot}
-                  activeDotStyle={styles.activeDot}
-                  paginationStyle={styles.pagination}
-                >
-                  {/* Use first building's image if available, otherwise use placeholder */}
-                  {hasBuildings && categoryBuildings[0].image ? (
-                    <View style={styles.slide}>
-                      <Image
-                        source={{ uri: categoryBuildings[0].image }}
-                        style={styles.cardImage}
-                        resizeMode="cover"
-                      />
-                    </View>
-                  ) : (
-                    <View style={styles.slide}>
-                      <View style={[styles.cardImage, styles.placeholderImage]}>
-                        <Ionicons name="business" size={50} color="#ccc" />
-                        <Text style={styles.placeholderText}>{category.title}</Text>
-                      </View>
-                    </View>
-                  )}
-                </Swiper>
-              </View>
-              
+            <GlowView borderRadius={10}><View key={category.id} style={styles.card}>
               <View style={styles.cardContent}>
                 <Text style={styles.cardTitle}>
                   {category.title} {hasBuildings && `(${categoryBuildings.length})`}
@@ -178,8 +150,9 @@ export default function ExploreScreen() {
                   </TouchableOpacity>
                 </View>
               </View>
-            </View>
-          );
+           </View>
+           </GlowView>
+           );
         })}
       </View>
     </ScrollView>

@@ -9,3 +9,15 @@ export const fetchRouteByName = async (name) => {
   }
   return await response.json(); // Returns: { name, start, end, coordinates }
 };
+
+export const fetchAllRoutes = async () => {
+  const response = await fetch(`${BASE_URL}/api/routes`);
+  if (!response.ok) {
+    throw new Error('Failed to fetch all routes');
+  }
+  const data = await response.json();
+  // Ensure array form
+  if (Array.isArray(data)) return data;
+  if (data && Array.isArray(data.routes)) return data.routes;
+  return data ? [data] : [];
+};

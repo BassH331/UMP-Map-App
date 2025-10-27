@@ -20,6 +20,7 @@ const MapView = ({ children, style, ...props }) => (
 
 const Marker = () => null;
 const Polyline = () => null;
+const Circle = () => null;
 
 export default MapView;
-export { MapView, Marker, Polyline };
+export { MapView, Marker, Polyline, Circle };
