@@ -652,7 +652,6 @@ export default function HomeScreen() {
           destinationName={selectedVenue.name}
           distance={distanceToDestination}
           speed={currentSpeed}
-          accuracy={locationAccuracy}
           etaSeconds={etaSeconds}
           onStop={stopNavigation}
           onHide={() => setPanelVisible(false)}

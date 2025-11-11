@@ -452,12 +452,7 @@ export default function DirectionsScreen({ route }) {
   );
 
   // Optimized render methods
-  const getAccuracyColor = () => {
-    if (!state.accuracy) return '#999';
-    if (state.accuracy <= 5) return '#4CAF50';
-    if (state.accuracy <= 15) return '#FFC107';
-    return '#FF5722';
-  };
+  // Removed GPS accuracy color helper; panel no longer displays accuracy
 
   if (state.loading) {
     return (

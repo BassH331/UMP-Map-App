@@ -2,19 +2,13 @@ import React, { useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Animated, PanResponder, Dimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-function getAccuracyColor(accuracy) {
-  if (!accuracy && accuracy !== 0) return '#999';
-  if (accuracy <= 5) return '#4CAF50';
-  if (accuracy <= 15) return '#FFC107';
-  return '#FF5722';
-}
+// Accuracy color helper removed; panel no longer displays GPS accuracy
 
 export default function NavigationPanel({
   visible,
   destinationName,
   distance,
   speed,
-  accuracy,
   etaSeconds,
   onStop,
   onHide,
