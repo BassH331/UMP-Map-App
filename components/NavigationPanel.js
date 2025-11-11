@@ -15,11 +15,20 @@ export default function NavigationPanel({
   distance,
   speed,
   accuracy,
+  etaSeconds,
   onStop,
   onHide,
   onShow,
   liveBadge = true,
 }) {
+  const formatEta = (seconds) => {
+    if (seconds == null || isNaN(seconds)) return 'Calculating...';
+    const s = Math.max(0, Math.round(seconds));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m} min`;
+  };
   const screenWidth = Dimensions.get('window').width;
   const screenHeight = Dimensions.get('window').height;
 
@@ -83,10 +92,8 @@ export default function NavigationPanel({
                 <Text style={styles.statValue}>{speed} km/h</Text>
               </View>
               <View style={styles.statItem}>
-                <Text style={styles.statLabel}>GPS Accuracy</Text>
-                <Text style={[styles.statValue, { color: getAccuracyColor(accuracy) }]}>
-                  ±{accuracy ? Math.round(accuracy) : '?'}m
-                </Text>
+                <Text style={styles.statLabel}>ETA</Text>
+                <Text style={styles.statValue}>{formatEta(etaSeconds)}</Text>
               </View>
             </View>
 

@@ -48,6 +48,9 @@ export default function DirectionsScreen({ route }) {
     routingStatus: null,
     routingError: null,
     routeCoordinates: [],
+    routeTotalDistance: null,
+    routeTotalDuration: null,
+    etaSeconds: null,
     // Campus options removed
   });
 
@@ -76,6 +79,15 @@ export default function DirectionsScreen({ route }) {
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     return Math.round(R * c * 1000);
   }, []);
+
+  const formatEta = (seconds) => {
+    if (seconds == null) return 'Calculating...';
+    const mins = Math.round(seconds / 60);
+    if (mins < 60) return `${mins} min`;
+    const hours = Math.floor(mins / 60);
+    const rem = mins % 60;
+    return `${hours}h ${rem}m`;
+  };
 
 
 
@@ -249,6 +261,18 @@ export default function DirectionsScreen({ route }) {
                   distance,
                 };
 
+                // Compute ETA using current speed (m/s) or fallback walking speed
+                const speedMps = coords.speed || 0;
+                const effectiveSpeedMps = speedMps >= 0.5 ? speedMps : 1.389; // ~5 km/h
+                const remainingMeters = distance || prev.routeTotalDistance || 0;
+                let etaSec = null;
+                if (remainingMeters > 0 && effectiveSpeedMps > 0) {
+                  etaSec = Math.round(remainingMeters / effectiveSpeedMps);
+                } else if (prev.routeTotalDuration) {
+                  etaSec = Math.round(prev.routeTotalDuration);
+                }
+                next.etaSeconds = etaSec;
+
                 // Update map region when follow-user is enabled and auto-zoom is on
                 if (prev.isFollowingUser && autoZoom && (!isStationary || movementDistance > 5)) {
                   next.region = {
@@ -321,8 +345,19 @@ export default function DirectionsScreen({ route }) {
       const data = await response.json();
       if (data.features && data.features[0]) {
         const coordinates = data.features[0].geometry.coordinates.map(coord => ({ latitude: coord[1], longitude: coord[0] }));
+        const summary = data.features[0].properties && data.features[0].properties.summary ? data.features[0].properties.summary : null;
+        const totalDistance = summary && typeof summary.distance === 'number' ? summary.distance : null; // meters
+        const totalDuration = summary && typeof summary.duration === 'number' ? summary.duration : null; // seconds
         console.log('🗺️ Received route from OpenRouteService');
-        setState(prev => ({ ...prev, routingSource: 'OpenRouteService', routingStatus: 'Route received', routingError: null, routeCoordinates: coordinates }));
+        setState(prev => ({
+          ...prev,
+          routingSource: 'OpenRouteService',
+          routingStatus: 'Route received',
+          routingError: null,
+          routeCoordinates: coordinates,
+          routeTotalDistance: totalDistance,
+          routeTotalDuration: totalDuration,
+        }));
         return;
       } else {
         throw new Error('No route found from OpenRouteService');
@@ -377,7 +412,10 @@ export default function DirectionsScreen({ route }) {
       setState(prev => ({
         ...prev,
         isNavigating: false,
-        routeCoordinates: []
+        routeCoordinates: [],
+        routeTotalDistance: null,
+        routeTotalDuration: null,
+        etaSeconds: null,
       }));
     } catch (error) {
       console.error('Stop navigation error:', error);
@@ -597,10 +635,8 @@ export default function DirectionsScreen({ route }) {
                 <Text style={styles.statValue}>{state.speed} km/h</Text>
               </View>
               <View style={styles.statItem}>
-                <Text style={styles.statLabel}>GPS Accuracy</Text>
-                <Text style={[styles.statValue, { color: getAccuracyColor() }]}>
-                  ±{state.accuracy ? Math.round(state.accuracy) : '?'}m
-                </Text>
+                <Text style={styles.statLabel}>ETA</Text>
+                <Text style={styles.statValue}>{formatEta(state.etaSeconds)}</Text>
               </View>
             </View>
             

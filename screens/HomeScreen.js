@@ -54,6 +54,9 @@ export default function HomeScreen() {
   const [routingStatus, setRoutingStatus] = useState(null);
   const [routingError, setRoutingError] = useState(null);
   // Campus routing mode removed; ORS-only
+  const [routeTotalDistance, setRouteTotalDistance] = useState(null);
+  const [routeTotalDuration, setRouteTotalDuration] = useState(null);
+  const [etaSeconds, setEtaSeconds] = useState(null);
 
   // Guard to avoid recursive region updates
   const isProgrammaticRegionChange = useRef(false);
@@ -248,6 +251,12 @@ export default function HomeScreen() {
           latitude: coord[1],
           longitude: coord[0],
         }));
+        const props = data.features[0].properties || {};
+        const summary = props.summary || (props.segments && props.segments[0]) || {};
+        const totalDistance = summary.distance || null; // meters
+        const totalDuration = summary.duration || null; // seconds
+        setRouteTotalDistance(totalDistance);
+        setRouteTotalDuration(totalDuration);
         console.log('🗺️ Received route from OpenRouteService');
         setRoutingSource('OpenRouteService');
         setRoutingStatus('Route received');
@@ -298,6 +307,20 @@ export default function HomeScreen() {
     );
     setDistanceToDestination(distance);
 
+    // Compute ETA using route summary if available, otherwise speed fallback
+    const speedMps = currentSpeed && currentSpeed > 0 ? (currentSpeed / 3.6) : 0;
+    let eta;
+    if (routeTotalDistance && routeTotalDuration && routeTotalDistance > 0) {
+      const ratio = distance / routeTotalDistance;
+      eta = Math.max(0, Math.round(routeTotalDuration * (isFinite(ratio) ? ratio : 1)));
+    } else if (speedMps && speedMps > 0.5) {
+      eta = Math.round(distance / speedMps);
+    } else {
+      const WALK_MPS = 1.2; // fallback average walking speed
+      eta = Math.round(distance / WALK_MPS);
+    }
+    setEtaSeconds(eta);
+
     if (distance <= 10) {
       setIsNavigating(false);
       Alert.alert(
@@ -337,6 +360,9 @@ export default function HomeScreen() {
     setSelectedVenue(null);
     setRouteCoordinates([]);
     setDistanceToDestination(null);
+    setRouteTotalDistance(null);
+    setRouteTotalDuration(null);
+    setEtaSeconds(null);
     Alert.alert('Navigation Stopped', 'You have stopped navigation.');
   };
 
@@ -627,6 +653,7 @@ export default function HomeScreen() {
           distance={distanceToDestination}
           speed={currentSpeed}
           accuracy={locationAccuracy}
+          etaSeconds={etaSeconds}
           onStop={stopNavigation}
           onHide={() => setPanelVisible(false)}
           onShow={() => setPanelVisible(true)}
