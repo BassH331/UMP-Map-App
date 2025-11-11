@@ -17,11 +17,8 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { fetchAllCoordinates } from '../api/coordinates';
 import { useSettings } from '../contexts/SettingsContext';
 import NavigationPanel from '../components/NavigationPanel';
-import { fetchRouteByName } from '../api/routes';
-import { isSimilar, bestMatches, generateNameVariants } from '../utils/nameMatch';
-import { loadRoutesCache, findRouteByNameSimilar, findBestRoutes, getRoutesCache } from '../utils/routeCache';
-import RouteToggle from '../components/RouteToggle';
-import RoutePicker from '../components/RoutePicker';
+import { bestMatches } from '../utils/nameMatch';
+// Campus routing removed: enforce OpenRouteService-only
 import theme from '../utils/theme';
 import TutorialOverlay from '../components/TutorialOverlay';
 import { Ionicons } from '@expo/vector-icons';
@@ -56,7 +53,7 @@ export default function HomeScreen() {
   const [routingSource, setRoutingSource] = useState(null);
   const [routingStatus, setRoutingStatus] = useState(null);
   const [routingError, setRoutingError] = useState(null);
-  const [routingMode, setRoutingMode] = useState('ors');
+  // Campus routing mode removed; ORS-only
 
   // Guard to avoid recursive region updates
   const isProgrammaticRegionChange = useRef(false);
@@ -71,10 +68,9 @@ export default function HomeScreen() {
       Math.abs(a.longitudeDelta - b.longitudeDelta) > eps
     );
   };
-  const [routePickerVisible, setRoutePickerVisible] = useState(false);
-  const [routePickerTitle, setRoutePickerTitle] = useState('Choose a campus cache route');
+  // Campus route picker removed
   const [tutorialVisible, setTutorialVisible] = useState(false);
-  const [routeOptions, setRouteOptions] = useState([]);
+  // Campus route options removed
   const [highlights, setHighlights] = useState({});
   const [fetchError, setFetchError] = useState(null);
   const [tutorialFlags, setTutorialFlags] = useState({ categoryPressed: false, venueSelected: false, retryPressed: false });
@@ -165,8 +161,8 @@ export default function HomeScreen() {
             setLocationAccuracy(accuracy);
             setCurrentSpeed(speed ? Math.round(speed * 3.6) : 0);
 
-            // Only update map region when actively navigating, auto-zoom enabled, and moving significantly
-            if (selectedVenue && isNavigating && autoZoom && isFollowingUser) {
+            // Update map region when follow-user is enabled and auto-zoom is on
+            if (isFollowingUser && autoZoom) {
               const movementDistance = userLocation ? calculateDistance(
                 newLat, newLng, userLocation.latitude, userLocation.longitude
               ) : 10; // Default to significant movement if no previous location
@@ -238,120 +234,28 @@ export default function HomeScreen() {
     }
 
     try {
-      // Ensure route cache is loaded
-      await loadRoutesCache().catch(() => {});
-
-      // Respect routing mode
-      if (routingMode === 'ors') {
-        setRoutingSource('OpenRouteService');
-        setRoutingStatus('Fetching route');
-        setRoutingError(null);
-        const API_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjY3MjZjZDdkY2M3ZjQ1ODViNGM5MzU2YTFlODk2NWM4IiwiaCI6Im11cm11cjY0In0=';
-        const response = await fetch(
-          `https://api.openrouteservice.org/v2/directions/foot-walking?api_key=${API_KEY}&start=${userLocation.longitude},${userLocation.latitude}&end=${destination.longitude},${destination.latitude}`
-        );
-        const data = await response.json();
-        if (data.features && data.features[0]) {
-          const coordinates = data.features[0].geometry.coordinates.map(coord => ({
-            latitude: coord[1],
-            longitude: coord[0],
-          }));
-          console.log('🗺️ Received route from OpenRouteService');
-          setRoutingSource('OpenRouteService');
-          setRoutingStatus('Route received');
-          setRoutingError(null);
-          setRouteCoordinates(coordinates);
-          return;
-        } else {
-          throw new Error('No route found from OpenRouteService');
-        }
-      }
-
-      // Campus-only mode
-      // First, try cached campus routes by similar name and let user choose
-      if (destination?.name) {
-        const options = findBestRoutes(destination.name, 5) || [];
-        if (options.length > 0) {
-          if (options.length === 1) {
-            const cached = options[0];
-            const points = cached.coordinates || cached.pathPoints || cached.points || [];
-            const normalized = Array.isArray(points) ? points.map(p => {
-              if (Array.isArray(p) && p.length >= 2 && typeof p[0] === 'number' && typeof p[1] === 'number') {
-                return { latitude: p[1], longitude: p[0] };
-              }
-              if (p && typeof p === 'object') {
-                const lat = p.latitude ?? p.lat;
-                const lon = p.longitude ?? p.lon ?? p.lng;
-                if (typeof lat === 'number' && typeof lon === 'number') {
-                  return { latitude: lat, longitude: lon };
-                }
-              }
-              return null;
-            }).filter(Boolean) : [];
-            if (normalized.length > 1) {
-              console.log('🧭 Using cached campus route:', cached.name);
-              setRoutingSource('Campus API (cache)');
-              setRoutingStatus('Route received');
-              setRoutingError(null);
-              setRouteCoordinates(normalized);
-              return; // Done
-            }
-          } else {
-            console.log(`🧭 Found ${options.length} cached campus routes`);
-            setRoutingSource('Campus API (cache)');
-            setRoutingStatus(`Routes found (${options.length})`);
-            setRoutingError(null);
-            setRouteCoordinates([]);
-            setRouteOptions(options);
-            setRoutePickerVisible(true);
-            return; // Wait for user to choose
-          }
-        }
-      }
-
-      // Try campus API route by name (with variants)
-      console.log('🧭 Campus API: fetching route by name', destination?.name);
-      setRoutingSource('Campus API');
+      // OpenRouteService-only routing
+      setRoutingSource('OpenRouteService');
       setRoutingStatus('Fetching route');
       setRoutingError(null);
-      if (destination?.name) {
-        const variants = generateNameVariants(destination.name);
-        for (const variant of variants) {
-          try {
-            const route = await fetchRouteByName(variant);
-            const points = route.coordinates || route.pathPoints || route.points || [];
-            if (Array.isArray(points) && points.length > 1) {
-              const normalized = points.map(p => {
-                if (Array.isArray(p) && p.length >= 2 && typeof p[0] === 'number' && typeof p[1] === 'number') {
-                  return { latitude: p[1], longitude: p[0] };
-                }
-                if (p && typeof p === 'object') {
-                  const lat = p.latitude ?? p.lat;
-                  const lon = p.longitude ?? p.lon ?? p.lng;
-                  if (typeof lat === 'number' && typeof lon === 'number') {
-                    return { latitude: lat, longitude: lon };
-                  }
-                }
-                return null;
-              }).filter(Boolean);
-              if (normalized.length > 1) {
-                console.log('🧭 Using campus API route:', variant);
-                setRoutingSource('Campus API');
-                setRoutingStatus('Route received');
-                setRoutingError(null);
-                setRouteCoordinates(normalized);
-                return; // Done
-              }
-            }
-          } catch (e) {
-            console.warn(`Campus API route not available for variant "${variant}"`, e.message);
-          }
-        }
-        // In campus-only mode, do not fallback to ORS
-        setRoutingStatus('Campus route unavailable');
-        setRoutingSource('Campus API');
-        setRoutingError('Campus route not found');
+      const API_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjY3MjZjZDdkY2M3ZjQ1ODViNGM5MzU2YTFlODk2NWM4IiwiaCI6Im11cm11cjY0In0=';
+      const response = await fetch(
+        `https://api.openrouteservice.org/v2/directions/foot-walking?api_key=${API_KEY}&start=${userLocation.longitude},${userLocation.latitude}&end=${destination.longitude},${destination.latitude}`
+      );
+      const data = await response.json();
+      if (data.features && data.features[0]) {
+        const coordinates = data.features[0].geometry.coordinates.map(coord => ({
+          latitude: coord[1],
+          longitude: coord[0],
+        }));
+        console.log('🗺️ Received route from OpenRouteService');
+        setRoutingSource('OpenRouteService');
+        setRoutingStatus('Route received');
+        setRoutingError(null);
+        setRouteCoordinates(coordinates);
         return;
+      } else {
+        throw new Error('No route found from OpenRouteService');
       }
     } catch (error) {
       console.error('❌ Routing error:', { message: error.message, stack: error.stack });
@@ -436,37 +340,7 @@ export default function HomeScreen() {
     Alert.alert('Navigation Stopped', 'You have stopped navigation.');
   };
 
-  const onSelectCachedRoute = (opt) => {
-    try {
-      const points = opt?.coordinates || opt?.pathPoints || opt?.points || [];
-      const normalized = Array.isArray(points) ? points.map(p => {
-        if (Array.isArray(p) && p.length >= 2 && typeof p[0] === 'number' && typeof p[1] === 'number') {
-          return { latitude: p[1], longitude: p[0] };
-        }
-        if (p && typeof p === 'object') {
-          const lat = p.latitude ?? p.lat;
-          const lon = p.longitude ?? p.lon ?? p.lng;
-          if (typeof lat === 'number' && typeof lon === 'number') {
-            return { latitude: lat, longitude: lon };
-          }
-        }
-        return null;
-      }).filter(Boolean) : [];
-      if (normalized.length > 1) {
-        setRoutingSource('Campus API (cache)');
-        setRoutingStatus('Route selected');
-        setRoutingError(null);
-        setRouteCoordinates(normalized);
-      } else {
-        setRoutingError('Cached route invalid');
-        setRoutingStatus('Route invalid');
-      }
-    } catch (e) {
-      setRoutingError(e.message);
-    } finally {
-      setRoutePickerVisible(false);
-    }
-  };
+  // Campus cached route selection removed
 
   const handleCategoryPress = (screenName) => {
     navigation.navigate(screenName);
@@ -541,7 +415,7 @@ export default function HomeScreen() {
           }}
           region={region}
           showsUserLocation={true}
-          followsUserLocation={isNavigating && isFollowingUser}
+          followsUserLocation={isFollowingUser}
           showsMyLocationButton={true}
           minZoomLevel={14}
           maxZoomLevel={20}
@@ -808,43 +682,13 @@ export default function HomeScreen() {
                   Routing: {routingSource || 'Unknown'} — {routingStatus || 'Idle'}
                 </Text>
 
-                 <RouteToggle mode={routingMode} onChange={async (m) => {
-                   setRoutingMode(m);
-                   setRoutingError(null);
-                   if (m === 'campus') {
-                     await loadRoutesCache();
-                     let options = [];
-                     if (selectedVenue?.name) {
-                       options = findBestRoutes(selectedVenue.name, 8);
-                       setRoutePickerTitle(`Campus Cache — Matches for "${selectedVenue.name}"`);
-                     } else if (searchQuery && searchQuery.trim() !== '') {
-                       options = findBestRoutes(searchQuery.trim(), 20);
-                       setRoutePickerTitle(`Campus Cache — Matches for "${searchQuery.trim()}"`);
-                     } else {
-                       options = getRoutesCache().slice(0, 20);
-                       setRoutePickerTitle('Campus Cache — Popular routes');
-                     }
-                     setRouteOptions(options);
-                     setRoutePickerVisible(true);
-                   } else {
-                     setRoutePickerVisible(false);
-                     if (m === 'ors' && selectedVenue) {
-                       getRoute(selectedVenue);
-                     }
-                   }
-                 }} />
+                {/* Route toggle removed: ORS-only */}
               </View>
             )}
           </View>
         </>
       )}
-      <RoutePicker
-        visible={routingMode === 'campus' && routePickerVisible}
-        options={routeOptions}
-        title={routePickerTitle}
-        onSelect={onSelectCachedRoute}
-        onClose={() => setRoutePickerVisible(false)}
-      />
+      {/* Campus RoutePicker removed: ORS-only */}
 
       <TutorialOverlay
         visible={tutorialVisible}

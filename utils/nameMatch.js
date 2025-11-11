@@ -89,12 +89,23 @@ export const generateNameVariants = (name) => {
 
 export const bestMatches = (query, list, selector = (x) => x) => {
   const q = query || '';
+  const nq = normalizeName(q);
+  const isShort = nq.length < 3; // handle short queries like "Le"
+  const dynamicThreshold = isShort ? 0.15 : 0.3;
+
   const scored = list.map(item => {
     const text = selector(item);
-    return { item, score: similarityScore(q, text) };
+    const baseScore = similarityScore(q, text);
+    const nt = normalizeName(text);
+    // Prefix bonus: if any token starts with the query for short inputs
+    const tokens = nt.split(' ');
+    const hasPrefix = isShort && nq && tokens.some(t => t.startsWith(nq));
+    const prefixBonus = hasPrefix ? 0.2 : 0;
+    return { item, score: Math.min(1, baseScore + prefixBonus) };
   });
+
   return scored
-    .filter(({ score }) => score >= 0.3)
+    .filter(({ score }) => score >= dynamicThreshold)
     .sort((a, b) => b.score - a.score)
     .map(({ item }) => item);
 };
