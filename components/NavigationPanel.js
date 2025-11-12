@@ -10,6 +10,8 @@ export default function NavigationPanel({
   distance,
   speed,
   etaSeconds,
+  travelMode,
+  onChangeMode,
   onStop,
   onHide,
   onShow,
@@ -74,6 +76,23 @@ export default function NavigationPanel({
               </TouchableOpacity>
             </View>
 
+            <View style={styles.modeToggle}>
+              <TouchableOpacity
+                style={[styles.modeButton, travelMode === 'walk' && styles.modeButtonActive]}
+                onPress={() => onChangeMode && onChangeMode('walk')}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.modeButtonText, travelMode === 'walk' && styles.modeButtonTextActive]}>Walk</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modeButton, travelMode === 'drive' && styles.modeButtonActive]}
+                onPress={() => onChangeMode && onChangeMode('drive')}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.modeButtonText, travelMode === 'drive' && styles.modeButtonTextActive]}>Drive</Text>
+              </TouchableOpacity>
+            </View>
+
             <View style={styles.navigationStats}>
               <View style={styles.statItem}>
                 <Text style={styles.statLabel}>Distance</Text>
@@ -86,7 +105,7 @@ export default function NavigationPanel({
                 <Text style={styles.statValue}>{speed} km/h</Text>
               </View>
               <View style={styles.statItem}>
-                <Text style={styles.statLabel}>ETA</Text>
+                <Text style={styles.statLabel}>ETA ({travelMode === 'drive' ? 'Drive' : 'Walk'})</Text>
                 <Text style={styles.statValue}>{formatEta(etaSeconds)}</Text>
               </View>
             </View>
@@ -168,6 +187,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-around',
     marginBottom: 16,
+  },
+  modeToggle: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  modeButton: {
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    marginHorizontal: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.25)',
+  },
+  modeButtonActive: {
+    backgroundColor: 'rgba(0,122,255,0.9)',
+    borderColor: 'rgba(255,255,255,0.6)',
+  },
+  modeButtonText: {
+    color: '#eee',
+    fontWeight: 'bold',
+    fontSize: 12,
+  },
+  modeButtonTextActive: {
+    color: '#fff',
   },
   statItem: {
     alignItems: 'center',

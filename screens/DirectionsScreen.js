@@ -51,6 +51,8 @@ export default function DirectionsScreen({ route }) {
     routeTotalDistance: null,
     routeTotalDuration: null,
     etaSeconds: null,
+    // Selected travel mode; route geometry remains the same
+    travelMode: 'walk',
     // Campus options removed
   });
 
@@ -88,6 +90,71 @@ export default function DirectionsScreen({ route }) {
     const rem = mins % 60;
     return `${hours}h ${rem}m`;
   };
+
+  // Polyline decoder for Google Directions API
+  const decodePolyline = useCallback((encoded) => {
+    if (!encoded || typeof encoded !== 'string') return [];
+    let points = [];
+    let index = 0, lat = 0, lng = 0;
+    while (index < encoded.length) {
+      let b, shift = 0, result = 0;
+      do {
+        b = encoded.charCodeAt(index++) - 63;
+        result |= (b & 0x1f) << shift;
+        shift += 5;
+      } while (b >= 0x20);
+      const dlat = (result & 1) ? ~(result >> 1) : (result >> 1);
+      lat += dlat;
+      shift = 0; result = 0;
+      do {
+        b = encoded.charCodeAt(index++) - 63;
+        result |= (b & 0x1f) << shift;
+        shift += 5;
+      } while (b >= 0x20);
+      const dlng = (result & 1) ? ~(result >> 1) : (result >> 1);
+      lng += dlng;
+      points.push({ latitude: lat / 1e5, longitude: lng / 1e5 });
+    }
+    return points;
+  }, []);
+
+  // Helpers to work with the route polyline for accurate remaining distance
+  const haversineMeters = useCallback((lat1, lon1, lat2, lon2) => {
+    const R = 6371e3; // meters
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+  }, []);
+
+  const findNearestIndexOnRoute = useCallback((routePts, lat, lon) => {
+    if (!routePts || routePts.length === 0) return -1;
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < routePts.length; i++) {
+      const d = haversineMeters(lat, lon, routePts[i].latitude, routePts[i].longitude);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }, [haversineMeters]);
+
+  const sumPolylineDistanceFrom = useCallback((routePts, startIdx) => {
+    if (!routePts || routePts.length <= 1 || startIdx < 0) return 0;
+    let sum = 0;
+    for (let i = startIdx; i < routePts.length - 1; i++) {
+      const a = routePts[i];
+      const b = routePts[i + 1];
+      sum += haversineMeters(a.latitude, a.longitude, b.latitude, b.longitude);
+    }
+    return sum;
+  }, [haversineMeters]);
 
 
 
@@ -217,9 +284,9 @@ export default function DirectionsScreen({ route }) {
 
         watcher = await Location.watchPositionAsync(
           {
-            accuracy: Location.Accuracy.Balanced, // More stable than BestForNavigation
-            timeInterval: 5000, // 5 seconds - reduces jitter
-            distanceInterval: 5, // 5 meters - filters small movements
+            accuracy: Location.Accuracy.Balanced, // stable updates
+            timeInterval: 5000, // reduce frequent updates
+            distanceInterval: 8, // ignore very small movements
           },
           (newLocation) => {
             if (!isMounted) return;
@@ -238,10 +305,11 @@ export default function DirectionsScreen({ route }) {
                 );
 
                 // Filter out very small movements (GPS jitter) when stationary
-                const isStationary = !coords.speed || coords.speed < 0.5; // Less than 0.5 m/s
-                const isSmallMovement = movementDistance < 3; // Less than 3 meters
-                
-                if (isStationary && isSmallMovement && coords.accuracy > 10) {
+                const isStationary = !coords.speed || coords.speed < 0.5; // < 0.5 m/s
+                const isSmallMovement = movementDistance < 8; // < 8 meters
+                const isLowAccuracy = !coords.accuracy || coords.accuracy > 25; // accuracy worse than 25m
+
+                if (isStationary && isSmallMovement && isLowAccuracy) {
                   // Ignore this update - likely GPS drift
                   return prev;
                 }
@@ -253,21 +321,42 @@ export default function DirectionsScreen({ route }) {
                   prev.coords.longitude
                 );
 
+                // Compute remaining distance along the fetched route polyline for accuracy
+                let remainingMeters = distance;
+                if (prev.routeCoordinates && prev.routeCoordinates.length > 1) {
+                  const nearestIdx = findNearestIndexOnRoute(prev.routeCoordinates, coords.latitude, coords.longitude);
+                  if (nearestIdx >= 0) {
+                    const nearestPt = prev.routeCoordinates[nearestIdx];
+                    const toPolyline = haversineMeters(coords.latitude, coords.longitude, nearestPt.latitude, nearestPt.longitude);
+                    const alongRoute = sumPolylineDistanceFrom(prev.routeCoordinates, nearestIdx);
+                    remainingMeters = Math.round(toPolyline + alongRoute);
+                  }
+                }
+
                 const next = {
                   ...prev,
                   userLocation: coords,
                   accuracy: coords.accuracy,
                   speed: coords.speed ? Math.round(coords.speed * 3.6) : 0,
-                  distance,
+                  distance: remainingMeters,
                 };
 
-                // Compute ETA using current speed (m/s) or fallback walking speed
+                // Compute ETA using current speed (m/s) with mode-based fallback
                 const speedMps = coords.speed || 0;
-                const effectiveSpeedMps = speedMps >= 0.5 ? speedMps : 1.389; // ~5 km/h
-                const remainingMeters = distance || prev.routeTotalDistance || 0;
+                const isDriving = prev.travelMode === 'drive';
+                const WALK_MPS = 1.389; // ~5 km/h
+                const CAR_MPS = 13.9;   // ~50 km/h fallback
+                const threshold = isDriving ? 6 : 0.5; // require higher speed to trust GPS for driving
+                const effectiveSpeedMps = speedMps >= threshold ? speedMps : (isDriving ? CAR_MPS : WALK_MPS);
                 let etaSec = null;
-                if (remainingMeters > 0 && effectiveSpeedMps > 0) {
-                  etaSec = Math.round(remainingMeters / effectiveSpeedMps);
+                if (remainingMeters > 0) {
+                  if (prev.routeTotalDistance && prev.routeTotalDuration && prev.routeTotalDistance > 0) {
+                    // Scale official route duration by remaining distance ratio
+                    const ratio = Math.min(1, remainingMeters / prev.routeTotalDistance);
+                    etaSec = Math.round(prev.routeTotalDuration * ratio);
+                  } else if (effectiveSpeedMps > 0) {
+                    etaSec = Math.round(remainingMeters / effectiveSpeedMps);
+                  }
                 } else if (prev.routeTotalDuration) {
                   etaSec = Math.round(prev.routeTotalDuration);
                 }
@@ -286,6 +375,8 @@ export default function DirectionsScreen({ route }) {
                   lastProgrammaticRegionChangeAt.current = Date.now();
                 }
 
+                // Update latest accuracy so routing can gate on it
+                next.accuracy = coords.accuracy;
                 return next;
               });
             } catch (error) {
@@ -325,6 +416,14 @@ export default function DirectionsScreen({ route }) {
       return;
     }
 
+    // Gate routing on minimum accuracy to avoid incorrect routes when standing still
+    if (typeof state.accuracy === 'number' && state.accuracy > 25) {
+      console.warn('Low GPS accuracy; waiting before routing');
+      setState(prev => ({ ...prev, routingStatus: 'Waiting for better GPS accuracy', routingError: null }));
+      Alert.alert('GPS Accuracy Low', 'Please wait a moment for a better GPS fix before starting navigation.');
+      return;
+    }
+
     try {
       // Clear any existing timeout
       if (apiTimeout.current) {
@@ -338,36 +437,69 @@ export default function DirectionsScreen({ route }) {
         isNavigating: true,
         routeCoordinates: []
       }));
-      // OpenRouteService-only routing
-      const API_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjY3MjZjZDdkY2M3ZjQ1ODViNGM5MzU2YTFlODk2NWM4IiwiaCI6Im11cm11cjY0In0=';
-      setState(prev => ({ ...prev, routingSource: 'OpenRouteService', routingStatus: 'Fetching route', routingError: null }));
-      const response = await fetch(`https://api.openrouteservice.org/v2/directions/foot-walking?api_key=${API_KEY}&start=${state.userLocation.longitude},${state.userLocation.latitude}&end=${state.coords.longitude},${state.coords.latitude}`);
-      const data = await response.json();
-      if (data.features && data.features[0]) {
-        const coordinates = data.features[0].geometry.coordinates.map(coord => ({ latitude: coord[1], longitude: coord[0] }));
-        const summary = data.features[0].properties && data.features[0].properties.summary ? data.features[0].properties.summary : null;
-        const totalDistance = summary && typeof summary.distance === 'number' ? summary.distance : null; // meters
-        const totalDuration = summary && typeof summary.duration === 'number' ? summary.duration : null; // seconds
-        console.log('🗺️ Received route from OpenRouteService');
+      if (state.travelMode === 'drive') {
+        // Google Directions for driving only; no fallback
+        const GOOGLE_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || 'AIzaSyBN0jCFJUFC9Y-iBLeMN6evtwztLHLfsHE';
+        if (!GOOGLE_KEY) {
+          throw new Error('Missing Google Maps API key (EXPO_PUBLIC_GOOGLE_MAPS_API_KEY)');
+        }
+        setState(prev => ({ ...prev, routingSource: 'Google Directions', routingStatus: 'Fetching route', routingError: null }));
+        const url = `https://maps.googleapis.com/maps/api/directions/json?origin=${state.userLocation.latitude},${state.userLocation.longitude}&destination=${state.coords.latitude},${state.coords.longitude}&mode=driving&key=${GOOGLE_KEY}`;
+        const resp = await fetch(url);
+        const data = await resp.json();
+        if (!data.routes || !data.routes[0]) {
+          throw new Error('No driving route found from Google Directions');
+        }
+        const route = data.routes[0];
+        const overview = route.overview_polyline && route.overview_polyline.points;
+        const coordinates = overview ? decodePolyline(overview) : [];
+        const leg = route.legs && route.legs[0];
+        const totalDistance = leg?.distance?.value ?? null; // meters
+        const totalDuration = leg?.duration?.value ?? null; // seconds
+        console.log('🗺️ Received driving route from Google Directions');
         setState(prev => ({
           ...prev,
-          routingSource: 'OpenRouteService',
+          routingSource: 'Google Directions',
           routingStatus: 'Route received',
           routingError: null,
           routeCoordinates: coordinates,
           routeTotalDistance: totalDistance,
           routeTotalDuration: totalDuration,
         }));
-        return;
       } else {
-        throw new Error('No route found from OpenRouteService');
+        // OpenRouteService for walking
+        const ORS_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjY3MjZjZDdkY2M3ZjQ1ODViNGM5MzU2YTFlODk2NWM4IiwiaCI6Im11cm11cjY0In0=';
+        setState(prev => ({ ...prev, routingSource: 'OpenRouteService', routingStatus: 'Fetching route', routingError: null }));
+        const resp = await fetch(`https://api.openrouteservice.org/v2/directions/foot-walking?api_key=${ORS_KEY}&start=${state.userLocation.longitude},${state.userLocation.latitude}&end=${state.coords.longitude},${state.coords.latitude}`);
+        const data = await resp.json();
+        if (data.features && data.features[0]) {
+          const coordinates = data.features[0].geometry.coordinates.map(coord => ({ latitude: coord[1], longitude: coord[0] }));
+          const props = data.features[0].properties || {};
+          const summary = props.summary || (props.segments && props.segments[0]) || {};
+          const totalDistance = typeof summary.distance === 'number' ? summary.distance : null; // meters
+          const totalDuration = typeof summary.duration === 'number' ? summary.duration : null; // seconds
+          console.log('🗺️ Received walking route from OpenRouteService');
+          setState(prev => ({
+            ...prev,
+            routingSource: 'OpenRouteService',
+            routingStatus: 'Route received',
+            routingError: null,
+            routeCoordinates: coordinates,
+            routeTotalDistance: totalDistance,
+            routeTotalDuration: totalDuration,
+          }));
+        } else {
+          throw new Error('No walking route found from OpenRouteService');
+        }
       }
+
+      // Use same route geometry for both modes; mode only affects ETA calculation
     } catch (error) {
       console.error('❌ Routing error:', { message: error.message, stack: error.stack });
       Alert.alert('Routing Error', 'Unable to fetch route. Please try again.');
       setState(prev => ({ ...prev, routingError: error.message, routingStatus: 'Routing failed' }));
     }
-  }, [destination, state.userLocation, state.coords]);
+  }, [destination, state.userLocation, state.coords, state.travelMode]);
 
   const startNavigation = useCallback(() => {
     if (!state.coords) {
@@ -416,6 +548,9 @@ export default function DirectionsScreen({ route }) {
         routeTotalDistance: null,
         routeTotalDuration: null,
         etaSeconds: null,
+        driveRouteTotalDistance: null,
+        driveRouteTotalDuration: null,
+        driveEtaSeconds: null,
       }));
     } catch (error) {
       console.error('Stop navigation error:', error);
@@ -450,6 +585,13 @@ export default function DirectionsScreen({ route }) {
       };
     }, [])
   );
+
+  // Refetch route when travel mode changes to ensure mode-appropriate geometry
+  useEffect(() => {
+    if (state.isNavigating && state.userLocation && state.coords) {
+      getRoute();
+    }
+  }, [state.travelMode, state.isNavigating, state.userLocation, state.coords, getRoute]);
 
   // Optimized render methods
   // Removed GPS accuracy color helper; panel no longer displays accuracy
@@ -607,16 +749,38 @@ export default function DirectionsScreen({ route }) {
             ]}
             {...panResponder.panHandlers}
           >
-            <View style={styles.panelHeader}>
-              <Text style={styles.navigationTitle}>🧭 Navigating to: {destination.name}</Text>
+          <View style={styles.panelHeader}>
+            <Text style={styles.navigationTitle}>🧭 Navigating to: {destination.name}</Text>
+            <View style={styles.modeToggle}>
               <TouchableOpacity
-                style={styles.hideButton}
-                onPress={() => setPanelVisible(false)}
-                activeOpacity={0.7}
+                style={[styles.modeButton, state.travelMode === 'walk' && styles.activeModeButton]}
+                onPress={() => {
+                  if (state.travelMode !== 'walk') {
+                    setState(prev => ({ ...prev, travelMode: 'walk' }));
+                  }
+                }}
               >
-                <Ionicons name="close" size={20} color="#fff" />
+                <Text style={styles.modeButtonLabel}>Walk</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modeButton, state.travelMode === 'drive' && styles.activeModeButton]}
+                onPress={() => {
+                  if (state.travelMode !== 'drive') {
+                    setState(prev => ({ ...prev, travelMode: 'drive' }));
+                  }
+                }}
+              >
+                <Text style={styles.modeButtonLabel}>Drive</Text>
               </TouchableOpacity>
             </View>
+            <TouchableOpacity
+              style={styles.hideButton}
+              onPress={() => setPanelVisible(false)}
+              activeOpacity={0.7}
+            >
+              <Ionicons name="close" size={20} color="#fff" />
+            </TouchableOpacity>
+          </View>
             
             <View style={styles.navigationStats}>
               <View style={styles.statItem}>
@@ -630,7 +794,7 @@ export default function DirectionsScreen({ route }) {
                 <Text style={styles.statValue}>{state.speed} km/h</Text>
               </View>
               <View style={styles.statItem}>
-                <Text style={styles.statLabel}>ETA</Text>
+                <Text style={styles.statLabel}>{state.travelMode === 'drive' ? 'Drive ETA' : 'Walk ETA'}</Text>
                 <Text style={styles.statValue}>{formatEta(state.etaSeconds)}</Text>
               </View>
             </View>
@@ -853,6 +1017,29 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     fontSize: 12,
     textAlign: 'center',
+  },
+  modeToggle: {
+    flexDirection: 'row',
+    gap: 8,
+    marginRight: 10,
+    alignItems: 'center',
+  },
+  modeButton: {
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: theme.colors.surface,
+  },
+  activeModeButton: {
+    backgroundColor: theme.colors.primaryGlass,
+    borderColor: theme.colors.primary,
+  },
+  modeButtonLabel: {
+    color: '#fff',
+    fontWeight: 'bold',
+    fontSize: 12,
   },
   retryButton: {
     backgroundColor: 'rgba(255,255,255,0.2)',
