@@ -448,77 +448,17 @@ export default function DirectionsScreen({ route }) {
         isNavigating: true,
         routeCoordinates: []
       }));
+      const ORS_KEY = process.env.EXPO_PUBLIC_ORS_API_KEY || 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjY3MjZjZDdkY2M3ZjQ1ODViNGM5MzU2YTFlODk2NWM4IiwiaCI6Im11cm11cjY0In0=';
       if (state.travelMode === 'drive') {
-        // Google Directions for driving only; no fallback
-        const GOOGLE_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || 'AIzaSyBN0jCFJUFC9Y-iBLeMN6evtwztLHLfsHE';
-        if (!GOOGLE_KEY) {
-          throw new Error('Missing Google Maps API key (EXPO_PUBLIC_GOOGLE_MAPS_API_KEY)');
-        }
-        setState(prev => ({ ...prev, routingSource: 'Google Directions', routingStatus: 'Fetching route', routingError: null }));
-        const url = `https://maps.googleapis.com/maps/api/directions/json?origin=${state.userLocation.latitude},${state.userLocation.longitude}&destination=${state.coords.latitude},${state.coords.longitude}&mode=driving&key=${GOOGLE_KEY}`;
-        const resp = await fetch(url);
-        const data = await resp.json();
-        if (!data.routes || !data.routes[0]) {
-          throw new Error('No driving route found from Google Directions');
-        }
-        const route = data.routes[0];
-        const overview = route.overview_polyline && route.overview_polyline.points;
-        const coordinates = overview ? decodePolyline(overview) : [];
-        const leg = route.legs && route.legs[0];
-        const totalDistance = leg?.distance?.value ?? null; // meters
-        const totalDuration = leg?.duration?.value ?? null; // seconds
-        console.log('🗺️ Received driving route from Google Directions');
-        setState(prev => ({
-          ...prev,
-          routingSource: 'Google Directions',
-          routingStatus: 'Route received',
-          routingError: null,
-          routeCoordinates: coordinates,
-          routeTotalDistance: totalDistance,
-          routeTotalDuration: totalDuration,
-        }));
-        // Compute initial remaining distance and ETA immediately
-        try {
-          const hasRoute = coordinates && coordinates.length > 1;
-          const hasLocs = state.userLocation && state.coords;
-          let initialRemaining = null;
-          if (hasRoute && hasLocs) {
-            const nearestIdx = findNearestIndexOnRoute(coordinates, state.userLocation.latitude, state.userLocation.longitude);
-            const nearestPt = nearestIdx >= 0 ? coordinates[nearestIdx] : null;
-            const toPolyline = nearestPt ? haversineMeters(state.userLocation.latitude, state.userLocation.longitude, nearestPt.latitude, nearestPt.longitude) : 0;
-            const alongRoute = sumPolylineDistanceFrom(coordinates, Math.max(0, nearestIdx));
-            initialRemaining = Math.round(toPolyline + alongRoute);
-          } else if (hasLocs) {
-            initialRemaining = calculateDistance(state.userLocation.latitude, state.userLocation.longitude, state.coords.latitude, state.coords.longitude);
-          }
-          let initialEta = null;
-          if (initialRemaining != null && initialRemaining > 0) {
-            if (typeof totalDistance === 'number' && typeof totalDuration === 'number' && totalDistance > 0) {
-              const ratio = Math.min(1, initialRemaining / totalDistance);
-              initialEta = Math.round(totalDuration * ratio);
-            }
-          } else if (typeof totalDuration === 'number') {
-            initialEta = Math.round(totalDuration);
-          }
-          if (initialRemaining != null || initialEta != null) {
-            setState(prev => ({ ...prev, distance: initialRemaining ?? prev.distance, etaSeconds: initialEta ?? prev.etaSeconds }));
-          }
-        } catch (e) {
-          // swallow initial compute errors; watcher will update next
-        }
-      } else {
-        // OpenRouteService for walking
-        const ORS_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjY3MjZjZDdkY2M3ZjQ1ODViNGM5MzU2YTFlODk2NWM4IiwiaCI6Im11cm11cjY0In0=';
         setState(prev => ({ ...prev, routingSource: 'OpenRouteService', routingStatus: 'Fetching route', routingError: null }));
-        const resp = await fetch(`https://api.openrouteservice.org/v2/directions/foot-walking?api_key=${ORS_KEY}&start=${state.userLocation.longitude},${state.userLocation.latitude}&end=${state.coords.longitude},${state.coords.latitude}`);
+        const resp = await fetch(`https://api.openrouteservice.org/v2/directions/driving-car?api_key=${ORS_KEY}&start=${state.userLocation.longitude},${state.userLocation.latitude}&end=${state.coords.longitude},${state.coords.latitude}`);
         const data = await resp.json();
         if (data.features && data.features[0]) {
           const coordinates = data.features[0].geometry.coordinates.map(coord => ({ latitude: coord[1], longitude: coord[0] }));
           const props = data.features[0].properties || {};
           const summary = props.summary || (props.segments && props.segments[0]) || {};
-          const totalDistance = typeof summary.distance === 'number' ? summary.distance : null; // meters
-          const totalDuration = typeof summary.duration === 'number' ? summary.duration : null; // seconds
-          console.log('🗺️ Received walking route from OpenRouteService');
+          const totalDistance = typeof summary.distance === 'number' ? summary.distance : null;
+          const totalDuration = typeof summary.duration === 'number' ? summary.duration : null;
           setState(prev => ({
             ...prev,
             routingSource: 'OpenRouteService',
@@ -528,7 +468,6 @@ export default function DirectionsScreen({ route }) {
             routeTotalDistance: totalDistance,
             routeTotalDuration: totalDuration,
           }));
-          // Compute initial remaining distance and ETA immediately
           try {
             const hasRoute = coordinates && coordinates.length > 1;
             const hasLocs = state.userLocation && state.coords;
@@ -554,9 +493,55 @@ export default function DirectionsScreen({ route }) {
             if (initialRemaining != null || initialEta != null) {
               setState(prev => ({ ...prev, distance: initialRemaining ?? prev.distance, etaSeconds: initialEta ?? prev.etaSeconds }));
             }
-          } catch (e) {
-            // swallow initial compute errors; watcher will update next
-          }
+          } catch (e) {}
+        } else {
+          throw new Error('No driving route found from OpenRouteService');
+        }
+      } else {
+        setState(prev => ({ ...prev, routingSource: 'OpenRouteService', routingStatus: 'Fetching route', routingError: null }));
+        const resp = await fetch(`https://api.openrouteservice.org/v2/directions/foot-walking?api_key=${ORS_KEY}&start=${state.userLocation.longitude},${state.userLocation.latitude}&end=${state.coords.longitude},${state.coords.latitude}`);
+        const data = await resp.json();
+        if (data.features && data.features[0]) {
+          const coordinates = data.features[0].geometry.coordinates.map(coord => ({ latitude: coord[1], longitude: coord[0] }));
+          const props = data.features[0].properties || {};
+          const summary = props.summary || (props.segments && props.segments[0]) || {};
+          const totalDistance = typeof summary.distance === 'number' ? summary.distance : null;
+          const totalDuration = typeof summary.duration === 'number' ? summary.duration : null;
+          setState(prev => ({
+            ...prev,
+            routingSource: 'OpenRouteService',
+            routingStatus: 'Route received',
+            routingError: null,
+            routeCoordinates: coordinates,
+            routeTotalDistance: totalDistance,
+            routeTotalDuration: totalDuration,
+          }));
+          try {
+            const hasRoute = coordinates && coordinates.length > 1;
+            const hasLocs = state.userLocation && state.coords;
+            let initialRemaining = null;
+            if (hasRoute && hasLocs) {
+              const nearestIdx = findNearestIndexOnRoute(coordinates, state.userLocation.latitude, state.userLocation.longitude);
+              const nearestPt = nearestIdx >= 0 ? coordinates[nearestIdx] : null;
+              const toPolyline = nearestPt ? haversineMeters(state.userLocation.latitude, state.userLocation.longitude, nearestPt.latitude, nearestPt.longitude) : 0;
+              const alongRoute = sumPolylineDistanceFrom(coordinates, Math.max(0, nearestIdx));
+              initialRemaining = Math.round(toPolyline + alongRoute);
+            } else if (hasLocs) {
+              initialRemaining = calculateDistance(state.userLocation.latitude, state.userLocation.longitude, state.coords.latitude, state.coords.longitude);
+            }
+            let initialEta = null;
+            if (initialRemaining != null && initialRemaining > 0) {
+              if (typeof totalDistance === 'number' && typeof totalDuration === 'number' && totalDistance > 0) {
+                const ratio = Math.min(1, initialRemaining / totalDistance);
+                initialEta = Math.round(totalDuration * ratio);
+              }
+            } else if (typeof totalDuration === 'number') {
+              initialEta = Math.round(totalDuration);
+            }
+            if (initialRemaining != null || initialEta != null) {
+              setState(prev => ({ ...prev, distance: initialRemaining ?? prev.distance, etaSeconds: initialEta ?? prev.etaSeconds }));
+            }
+          } catch (e) {}
         } else {
           throw new Error('No walking route found from OpenRouteService');
         }
@@ -570,15 +555,25 @@ export default function DirectionsScreen({ route }) {
     }
   }, [destination, state.userLocation, state.coords, state.travelMode]);
 
-  const startNavigation = useCallback(() => {
+  const startNavigation = useCallback(async () => {
     if (!state.coords) {
       Alert.alert('Error', 'Destination coordinates not available');
       return;
     }
 
     if (!state.userLocation) {
-      Alert.alert('Error', 'Current location not available. Please wait for GPS to initialize.');
-      return;
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          Alert.alert('Error', 'Location permission not granted');
+          return;
+        }
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced, timeout: 7000 });
+        setState(prev => ({ ...prev, userLocation: loc.coords, accuracy: loc.coords.accuracy }));
+      } catch (e) {
+        Alert.alert('Error', 'Current location not available. Please wait for GPS to initialize.');
+        return;
+      }
     }
 
     try {
@@ -807,7 +802,7 @@ export default function DirectionsScreen({ route }) {
         </View>
       )}
 
-      {!state.isNavigating && state.coords && state.userLocation && (
+      {!state.isNavigating && state.coords && (
         <TouchableOpacity
           style={styles.navigateButton}
           onPress={startNavigation}
