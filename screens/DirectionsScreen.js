@@ -26,6 +26,15 @@ import theme from '../utils/theme';
 export default function DirectionsScreen({ route }) {
   const navigation = useNavigation();
   const { destination } = route.params;
+  const parseNum = (v) => {
+    const n = typeof v === 'string' ? parseFloat(v) : v;
+    return typeof n === 'number' && !isNaN(n) ? n : null;
+  };
+  const latNum = parseNum(destination?.latitude);
+  const lngNum = parseNum(destination?.longitude);
+  const destCoords = (latNum != null && lngNum != null)
+    ? { latitude: latNum, longitude: lngNum }
+    : null;
   const mapRef = useRef(null);
   const apiTimeout = useRef(null);
   const { autoZoom, mapViewType, showBuildingNames } = useSettings();
@@ -41,10 +50,10 @@ export default function DirectionsScreen({ route }) {
   // Combined state for better performance
   const [state, setState] = useState({
     isNavigating: false,
-    isFollowingUser: true,
+    isFollowingUser: false,
     userLocation: null,
     stableUserLocation: null,
-    coords: null,
+    coords: destCoords,
     routingSource: null,
     routingStatus: null,
     routingError: null,
@@ -52,10 +61,30 @@ export default function DirectionsScreen({ route }) {
     routeTotalDistance: null,
     routeTotalDuration: null,
     etaSeconds: null,
+    destinationLock: true,
+    region: destCoords
+      ? { latitude: destCoords.latitude, longitude: destCoords.longitude, latitudeDelta: 0.002, longitudeDelta: 0.002 }
+      : null,
     // Selected travel mode; route geometry remains the same
     travelMode: 'walk',
     // Campus options removed
   });
+
+  useEffect(() => {
+    if (state.coords && state.destinationLock) {
+      isProgrammaticRegionChange.current = true;
+      lastProgrammaticRegionChangeAt.current = Date.now();
+      setState(prev => ({
+        ...prev,
+        region: {
+          latitude: state.coords.latitude,
+          longitude: state.coords.longitude,
+          latitudeDelta: prev.region?.latitudeDelta ?? 0.002,
+          longitudeDelta: prev.region?.longitudeDelta ?? 0.002,
+        }
+      }));
+    }
+  }, [state.coords, state.destinationLock]);
 
   // Guard to avoid recursive region updates
   const isProgrammaticRegionChange = useRef(false);
@@ -207,8 +236,13 @@ export default function DirectionsScreen({ route }) {
     
     const loadData = async () => {
       try {
-        // Load destination coordinates
-        const coords = await fetchCoordinateByName(destination.name);
+        // Prefer provided destination coordinates; otherwise fetch by name
+        let coords = null;
+        if (destination && typeof destination.latitude === 'number' && typeof destination.longitude === 'number') {
+          coords = { latitude: destination.latitude, longitude: destination.longitude };
+        } else {
+          coords = await fetchCoordinateByName(destination.name);
+        }
 
         if (isActive) {
           setState(prev => ({
@@ -277,12 +311,14 @@ export default function DirectionsScreen({ route }) {
           userLocation: location.coords,
           accuracy: location.coords.accuracy,
           stableUserLocation: location.coords,
-          region: {
-            latitude: location.coords.latitude,
-            longitude: location.coords.longitude,
-            latitudeDelta: 0.002,
-            longitudeDelta: 0.002,
-          }
+          region: (prev.isFollowingUser && !prev.destinationLock)
+            ? {
+                latitude: location.coords.latitude,
+                longitude: location.coords.longitude,
+                latitudeDelta: 0.002,
+                longitudeDelta: 0.002,
+              }
+            : prev.region,
         }));
 
         watcher = await Location.watchPositionAsync(
@@ -372,7 +408,7 @@ export default function DirectionsScreen({ route }) {
                 next.etaSeconds = etaSec;
 
                 // Update map region when follow-user is enabled and auto-zoom is on
-                if (prev.isFollowingUser && autoZoom && isWalking && hasGoodAccuracy) {
+                if (prev.isFollowingUser && !prev.destinationLock && autoZoom && isWalking && hasGoodAccuracy) {
                   next.region = {
                     latitude: coords.latitude,
                     longitude: coords.longitude,
@@ -578,7 +614,7 @@ export default function DirectionsScreen({ route }) {
 
     try {
       // Immediate response
-      setState(prev => ({ ...prev, isNavigating: true }));
+      setState(prev => ({ ...prev, isNavigating: true, destinationLock: false }));
       getRoute();
 
       // Check if we've arrived immediately
@@ -774,6 +810,7 @@ export default function DirectionsScreen({ route }) {
               setState(prev => ({
                 ...prev,
                 isFollowingUser: true,
+                destinationLock: false,
                 region: {
                   ...prev.region,
                   latitude: (prev.stableUserLocation?.latitude) || (prev.userLocation?.latitude) || prev.region.latitude,

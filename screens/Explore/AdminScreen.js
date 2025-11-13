@@ -22,9 +22,14 @@ export default function FoodScreen() {
 });
 
 
-  const handleNavigate = (buildingName) => {
+  const handleNavigate = (building) => {
     navigation.navigate('Directions', {
-      destination: { name: buildingName },
+      destination: {
+        name: building.name,
+        latitude: building.latitude,
+        longitude: building.longitude,
+        ...building,
+      },
     });
   };
 
@@ -47,7 +52,7 @@ export default function FoodScreen() {
             onToggleExpand={() =>
               setExpandedCardId(expandedCardId === item._id ? null : item._id)
             }
-            onNavigate={() => handleNavigate(item.name)} // ✅ Pass to DirectionsScreen
+            onNavigate={() => handleNavigate(item)} // Pass full item
           />
         ))
       ) : (
