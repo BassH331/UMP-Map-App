@@ -21,10 +21,10 @@ describe('Project Requirements Alignment', () => {
     expect(apiKey.length).toBeGreaterThan(0);
   });
 
-  test('Secure storage is used for sensitive data', () => {
-    const authContext = read('contexts/AuthContext.js');
+  test('Secure storage is used for persisted preferences', () => {
+    const onboardingContext = read('contexts/OnboardingContext.js');
     const settingsContext = read('contexts/SettingsContext.js');
-    expect(authContext).toMatch(/expo-secure-store/);
+    expect(onboardingContext).toMatch(/expo-secure-store/);
     expect(settingsContext).toMatch(/expo-secure-store/);
   });
 

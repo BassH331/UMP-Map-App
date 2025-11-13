@@ -20,9 +20,7 @@ import NavigationPanel from '../components/NavigationPanel';
 import { bestMatches } from '../utils/nameMatch';
 // Campus routing removed: enforce OpenRouteService-only
 import theme from '../utils/theme';
-import TutorialOverlay from '../components/TutorialOverlay';
 import { Ionicons } from '@expo/vector-icons';
-import tutorialBus from '../utils/tutorialBus';
 
 
 export default function HomeScreen() {
@@ -58,6 +56,7 @@ export default function HomeScreen() {
   const [routeTotalDuration, setRouteTotalDuration] = useState(null);
   const [travelMode, setTravelMode] = useState('walk');
   const [etaSeconds, setEtaSeconds] = useState(null);
+  const [hasArrived, setHasArrived] = useState(false);
 
   // Guard to avoid recursive region updates
   const isProgrammaticRegionChange = useRef(false);
@@ -72,16 +71,7 @@ export default function HomeScreen() {
       Math.abs(a.longitudeDelta - b.longitudeDelta) > eps
     );
   };
-  // Campus route picker removed
-  const [tutorialVisible, setTutorialVisible] = useState(false);
-  // Campus route options removed
-  const [highlights, setHighlights] = useState({});
   const [fetchError, setFetchError] = useState(null);
-  const [tutorialFlags, setTutorialFlags] = useState({ categoryPressed: false, venueSelected: false, retryPressed: false });
-
-  useEffect(() => {
-    setTutorialVisible(true);
-  }, []);
 
   // Load venues from API
   useEffect(() => {
@@ -378,8 +368,6 @@ export default function HomeScreen() {
   };
 
   const handleVenueSelect = (venue) => {
-    tutorialBus.emit('venueSelected');
-    setTutorialFlags(f => ({ ...f, venueSelected: true }));
     // Do not auto-start navigation; just select the venue
     setSelectedVenue(venue);
     setPanelVisible(true);
@@ -451,17 +439,25 @@ export default function HomeScreen() {
     }
     setEtaSeconds(eta);
 
-    if (distance <= 10) {
+    const ARRIVAL_THRESHOLD_METERS = 20;
+    const hasGoodAccuracy = typeof locationAccuracy === 'number' && locationAccuracy <= 25;
+    if (
+      isNavigating &&
+      !hasArrived &&
+      typeof distance === 'number' &&
+      distance <= ARRIVAL_THRESHOLD_METERS &&
+      hasGoodAccuracy
+    ) {
+      setHasArrived(true);
       setIsNavigating(false);
+      setPanelVisible(true);
       Alert.alert(
         '🎉 Destination Reached!',
         `You have arrived at ${selectedVenue.name}`,
-        [{ text: 'OK', onPress: () => {
-          setSelectedVenue(null);
-          setRouteCoordinates([]);
-          setDistanceToDestination(null);
-        }}]
+        [{ text: 'OK' }]
       );
+      setRouteCoordinates([]);
+      setEtaSeconds(null);
     }
   };
 
@@ -473,6 +469,7 @@ export default function HomeScreen() {
 
     setSelectedVenue(venue);
     setIsNavigating(true);
+    setHasArrived(false);
     setShowSearchResults(false);
     clearSearch();
     getRoute(venue);
@@ -493,15 +490,22 @@ export default function HomeScreen() {
     setRouteTotalDistance(null);
     setRouteTotalDuration(null);
     setEtaSeconds(null);
+    setHasArrived(false);
     Alert.alert('Navigation Stopped', 'You have stopped navigation.');
   };
 
   // Campus cached route selection removed
 
-  const handleCategoryPress = (screenName) => {
-    navigation.navigate(screenName);
-    tutorialBus.emit('categoryPressed');
-    setTutorialFlags(f => ({ ...f, categoryPressed: true }));
+  const handleCategoryPress = (category) => {
+    navigation.navigate(category);
+    setSelectedCategory(category);
+    setPanelVisible(true);
+    if (category === 'All') {
+      setSearchResults(venues);
+    } else {
+      const filteredVenues = venues.filter(venue => venue.category === category);
+      setSearchResults(filteredVenues);
+    }
   };
 
   // Get accuracy status color
@@ -517,58 +521,17 @@ export default function HomeScreen() {
       setFetchError(null);
       const venueData = await fetchAllCoordinates();
       setVenues(venueData);
-      tutorialBus.emit('retryPressed');
-      setTutorialFlags(f => ({ ...f, retryPressed: true }));
     } catch (error) {
       console.error('Error loading venues:', error);
       setFetchError(error?.message || 'Failed to fetch venues');
     }
   };
 
-  const tutorialSteps = [
-    {
-      title: 'Pick a category',
-      icon: 'list-outline',
-      description: 'Tap any category chip to explore venues.',
-      callout: 'Try tapping one of these chips',
-      highlightKey: 'categoryBar',
-      requireEvent: 'categoryPressed',
-      validateKey: 'categoryPressed',
-    },
-    {
-      title: 'Select a destination',
-      icon: 'location-outline',
-      description: 'Choose a venue from the list or map.',
-      callout: 'Tap a venue to continue',
-      highlightKey: 'mapArea',
-      requireEvent: 'venueSelected',
-      validateKey: 'venueSelected',
-    },
-    fetchError ? {
-      title: 'Recover from network errors',
-      icon: 'warning-outline',
-      description: 'Use Retry when data fails to load.',
-      callout: 'Tap Retry to try loading again',
-      highlightKey: 'retryButton',
-      requireEvent: 'retryPressed',
-      validateKey: 'retryPressed',
-    } : {
-      title: 'Navigation tips',
-      icon: 'compass-outline',
-      description: 'Use the navigation panel and live status during trips.',
-    },
-  ];
-
   return (
     <View style={styles.container}>
       {Platform.OS !== 'web' ? (
         <MapView
           style={styles.map}
-          onLayout={(e) => {
-            const layout = e?.nativeEvent?.layout;
-            if (!layout) return;
-            setHighlights(h => ({ ...h, mapArea: layout }));
-          }}
           region={region}
           showsUserLocation={true}
           followsUserLocation={isFollowingUser}
@@ -644,11 +607,6 @@ export default function HomeScreen() {
         </MapView>
       ) : (
         <View style={[styles.map, { justifyContent: 'center', alignItems: 'center', backgroundColor: '#f0f0f0' }]}
-          onLayout={(e) => {
-            const layout = e?.nativeEvent?.layout;
-            if (!layout) return;
-            setHighlights(h => ({ ...h, mapArea: layout }));
-          }}
         >
           <Text style={{ fontSize: 18, color: '#666', textAlign: 'center', marginBottom: 20 }}>
             🗺️ UMP Campus Map
@@ -664,11 +622,6 @@ export default function HomeScreen() {
       )}
 
       <View style={styles.categoryContainer}
-        onLayout={(e) => {
-          const layout = e?.nativeEvent?.layout;
-          if (!layout) return;
-          setHighlights(h => ({ ...h, categoryBar: layout }));
-        }}
       >
         <ScrollView
           horizontal
@@ -848,14 +801,6 @@ export default function HomeScreen() {
       )}
       {/* Campus RoutePicker removed: ORS-only */}
 
-      <TutorialOverlay
-        visible={tutorialVisible}
-        steps={tutorialSteps}
-        highlights={highlights}
-        validation={tutorialFlags}
-        onSkip={() => setTutorialVisible(false)}
-        onDone={() => setTutorialVisible(false)}
-      />
     </View>
   );
 }
