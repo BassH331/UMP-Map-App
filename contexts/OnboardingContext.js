@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
@@ -25,7 +25,9 @@ const storage = {
 };
 
 const STORAGE_KEY = 'onboarding_status';
-const CURRENT_VERSION = '2';
+const CURRENT_VERSION = '4';
+const FORCE_REPLAY_EVERY_LAUNCH =
+  __DEV__ && (typeof process !== 'undefined' ? process.env?.EXPO_PUBLIC_FORCE_ONBOARDING !== 'false' : true);
 
 const OnboardingContext = createContext(null);
 
@@ -49,7 +51,10 @@ export function OnboardingProvider({ children }) {
           parsed = value;
         }
 
-        if (parsed && typeof parsed === 'object') {
+        if (FORCE_REPLAY_EVERY_LAUNCH) {
+          await storage.remove(STORAGE_KEY);
+          setHasCompletedOnboarding(false);
+        } else if (parsed && typeof parsed === 'object') {
           if (parsed.version === CURRENT_VERSION) {
             setHasCompletedOnboarding(Boolean(parsed.completed));
           } else {
@@ -71,7 +76,7 @@ export function OnboardingProvider({ children }) {
     restore();
   }, []);
 
-  const completeOnboarding = async () => {
+  const completeOnboarding = useCallback(async () => {
     setHasCompletedOnboarding(true);
     try {
       const payload = JSON.stringify({ version: CURRENT_VERSION, completed: true });
@@ -79,11 +84,20 @@ export function OnboardingProvider({ children }) {
     } catch (error) {
       console.warn('[Onboarding] Failed to persist onboarding completion', error);
     }
-  };
+  }, []);
+
+  const resetOnboarding = useCallback(async () => {
+    setHasCompletedOnboarding(false);
+    try {
+      await storage.remove(STORAGE_KEY);
+    } catch (error) {
+      console.warn('[Onboarding] Failed to reset onboarding state', error);
+    }
+  }, []);
 
   const value = useMemo(
-    () => ({ hasCompletedOnboarding, loading, completeOnboarding }),
-    [hasCompletedOnboarding, loading],
+    () => ({ hasCompletedOnboarding, loading, completeOnboarding, resetOnboarding }),
+    [hasCompletedOnboarding, loading, completeOnboarding, resetOnboarding],
   );
 
   return <OnboardingContext.Provider value={value}>{children}</OnboardingContext.Provider>;

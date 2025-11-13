@@ -22,6 +22,50 @@ import { bestMatches } from '../utils/nameMatch';
 import theme from '../utils/theme';
 import { Ionicons } from '@expo/vector-icons';
 
+const CATEGORY_STYLES = {
+  Food: { color: '#FF7043', label: 'Food', icon: 'fast-food' },
+  Admin: { color: '#1E88E5', label: 'Admin', icon: 'briefcase' },
+  Education: { color: '#8E24AA', label: 'Lectures', icon: 'school' },
+  Libraries: { color: '#43A047', label: 'Library', icon: 'book' },
+  ComputerLabs: { color: '#00ACC1', label: 'Labs', icon: 'code-working' },
+  ParkingBay: { color: '#546E7A', label: 'Parking', icon: 'car' },
+  Residence: { color: '#FBC02D', label: 'Residence', icon: 'home' },
+  default: { color: theme.colors.primary, label: 'Campus', icon: 'business' },
+};
+
+const FOOD_KEYWORDS_REGEX = /(cafeteria|dining\s?hall|dining|tuck\s?shop|tuckshop|restaurant|canteen|food|kitchen|coffee|snack)/i;
+
+const prettifyLabel = (value) => {
+  if (typeof value !== 'string' || value.length === 0) return null;
+  return value
+    .replace(/[_-]/g, ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
+const getCategoryMeta = (venue) => {
+  const category = venue?.category;
+  if (category && CATEGORY_STYLES[category]) {
+    return CATEGORY_STYLES[category];
+  }
+
+  const categoryString = typeof category === 'string' ? category.toLowerCase() : '';
+  if (categoryString.includes('food') || categoryString.includes('dining')) {
+    return CATEGORY_STYLES.Food;
+  }
+
+  const venueName = venue?.name || '';
+  if (FOOD_KEYWORDS_REGEX.test(venueName)) {
+    return CATEGORY_STYLES.Food;
+  }
+
+  const prettyLabel = prettifyLabel(category) || CATEGORY_STYLES.default.label;
+  return {
+    ...CATEGORY_STYLES.default,
+    label: prettyLabel,
+  };
+};
 
 export default function HomeScreen() {
   const { searchQuery, setSearchQuery } = useSearch();
@@ -498,7 +542,6 @@ export default function HomeScreen() {
 
   const handleCategoryPress = (category) => {
     navigation.navigate(category);
-    setSelectedCategory(category);
     setPanelVisible(true);
     if (category === 'All') {
       setSearchResults(venues);
@@ -575,16 +618,37 @@ export default function HomeScreen() {
               return null;
             }
 
+            const categoryMeta = getCategoryMeta(venue?.category);
+            const isSelected = selectedVenue?.name === venue.name;
+            const iconColor = categoryMeta.color;
+            const iconSize = isSelected ? 24 : 20;
+            const badgeLetter = categoryMeta.label?.[0]?.toUpperCase() || 'B';
+            const letterStyle = iconColor === '#FBC02D' ? styles.markerLetterDark : styles.markerLetter;
+
             return (
               <Marker
                 key={venue._id || index}
                 coordinate={{ latitude: lat, longitude: lng }}
                 title={showBuildingNames ? venue.name : undefined}
-                description={showBuildingNames ? 'Tap to start real-time navigation' : undefined}
-                pinColor={selectedVenue?.name === venue.name ? 'red' : 'blue'}
+                description={showBuildingNames ? categoryMeta.label : undefined}
+                tracksViewChanges
+                anchor={{ x: 0.5, y: 0.5 }}
                 onPress={() => handleVenueSelect(venue)}
                 onCalloutPress={() => handleVenueSelect(venue)}
-              />
+              >
+                <View
+                  style={[
+                    styles.markerIconWrapper,
+                    { borderColor: iconColor },
+                    isSelected && styles.markerIconSelected,
+                  ]}
+                >
+                  <Ionicons name={categoryMeta.icon} size={iconSize} color={iconColor} />
+                  <View style={[styles.markerLetterBadge, { backgroundColor: iconColor }]}> 
+                    <Text style={letterStyle}>{badgeLetter}</Text>
+                  </View>
+                </View>
+              </Marker>
             );
           })}
 
@@ -985,6 +1049,53 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: 'bold',
     marginTop: 2,
+  },
+  markerLabelDark: {
+    color: '#1A237E',
+  },
+  markerArrow: {
+    width: 0,
+    borderRightColor: 'transparent',
+    marginTop: -1,
+  },
+  markerIconWrapper: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#fff',
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.2,
+    shadowRadius: 2,
+    elevation: 3,
+  },
+  markerIconSelected: {
+    transform: [{ scale: 1.1 }],
+  },
+  markerLetterBadge: {
+    position: 'absolute',
+    bottom: -2,
+    right: -2,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#fff',
+  },
+  markerLetter: {
+    color: '#fff',
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  markerLetterDark: {
+    color: '#1A237E',
+    fontSize: 9,
+    fontWeight: '700',
   },
   stopNavigationButton: {
     backgroundColor: theme.colors.danger,

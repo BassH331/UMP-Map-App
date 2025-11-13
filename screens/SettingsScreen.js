@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, Switch, Button, StyleSheet, Alert, TouchableOpacity } from 'react-native';
 import { useSettings } from '../contexts/SettingsContext';
+import { useOnboarding } from '../contexts/OnboardingContext';
 
 const defaultSettings = {
   darkMode: false,
@@ -17,11 +18,25 @@ export default function SettingsScreen() {
     mapViewType, setMapViewType,
     resetSettings: resetSettingsContext,
   } = useSettings();
+  const { resetOnboarding } = useOnboarding();
 
   const resetSettings = () => {
     Alert.alert('Reset Settings', 'Are you sure you want to reset to default settings?', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Reset', style: 'destructive', onPress: () => { resetSettingsContext(); } },
+    ]);
+  };
+
+  const replayOnboarding = () => {
+    Alert.alert('Replay Onboarding', 'Show the welcome and tutorial screens again?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Replay',
+        style: 'default',
+        onPress: () => {
+          resetOnboarding();
+        },
+      },
     ]);
   };
 
@@ -72,6 +87,10 @@ export default function SettingsScreen() {
 
       <View style={styles.resetButton}>
         <Button title="Reset to Default" color="blue" onPress={resetSettings} />
+      </View>
+
+      <View style={styles.resetButton}>
+        <Button title="Replay Onboarding" color="#6C63FF" onPress={replayOnboarding} />
       </View>
     </View>
   );
