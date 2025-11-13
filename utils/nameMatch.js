@@ -41,6 +41,17 @@ export const normalizeName = (input) => {
   return s;
 };
 
+const softNormalize = (input) => {
+  if (!input || typeof input !== 'string') return '';
+  let s = input
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  s = s.replace(/[\-_,.:;()\[\]{}]/g, ' ');
+  s = s.replace(/\s+/g, ' ').trim();
+  return s;
+};
+
 export const tokenizeName = (input) => {
   const s = normalizeName(input);
   return s ? s.split(' ') : [];
@@ -90,18 +101,19 @@ export const generateNameVariants = (name) => {
 export const bestMatches = (query, list, selector = (x) => x) => {
   const q = query || '';
   const nq = normalizeName(q);
-  const isShort = nq.length < 3; // handle short queries like "Le"
-  const dynamicThreshold = isShort ? 0.15 : 0.3;
+  const qsoft = softNormalize(q);
+  const isShort = qsoft.length <= 3;
+  const dynamicThreshold = isShort ? 0.1 : 0.3;
 
   const scored = list.map(item => {
     const text = selector(item);
     const baseScore = similarityScore(q, text);
-    const nt = normalizeName(text);
-    // Prefix bonus: if any token starts with the query for short inputs
-    const tokens = nt.split(' ');
-    const hasPrefix = isShort && nq && tokens.some(t => t.startsWith(nq));
-    const prefixBonus = hasPrefix ? 0.2 : 0;
-    return { item, score: Math.min(1, baseScore + prefixBonus) };
+    const ntSoft = softNormalize(text);
+    const tokens = ntSoft.split(' ');
+    const hasPrefix = qsoft && tokens.some(t => t.startsWith(qsoft));
+    const containsSoft = qsoft && ntSoft.includes(qsoft);
+    const bonus = (hasPrefix ? 0.3 : 0) + (containsSoft ? 0.2 : 0);
+    return { item, score: Math.min(1, baseScore + bonus) };
   });
 
   return scored

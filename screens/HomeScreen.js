@@ -17,7 +17,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { fetchAllCoordinates } from '../api/coordinates';
 import { useSettings } from '../contexts/SettingsContext';
 import NavigationPanel from '../components/NavigationPanel';
-import { bestMatches } from '../utils/nameMatch';
+import { bestMatches, normalizeName } from '../utils/nameMatch';
 // Campus routing removed: enforce OpenRouteService-only
 import theme from '../utils/theme';
 import { Ionicons } from '@expo/vector-icons';
@@ -34,6 +34,23 @@ const CATEGORY_STYLES = {
 };
 
 const FOOD_KEYWORDS_REGEX = /(cafeteria|dining\s?hall|dining|tuck\s?shop|tuckshop|restaurant|canteen|food|kitchen|coffee|snack)/i;
+const ADMIN_KEYWORDS_REGEX = /(admin|administration|registry|office|student\s?affairs|admissions|finance|bursar)/i;
+const LECTURE_KEYWORDS_REGEX = /(lecture|lectures|hall|auditorium|theatre|education)/i;
+const LIBRARY_KEYWORDS_REGEX = /(library|archive|resource\s?center|media\s?center)/i;
+const LAB_KEYWORDS_REGEX = /(computer\s?lab|ict|lab\b|labs\b|technology|it\b)/i;
+const PARKING_KEYWORDS_REGEX = /(parking|car\s?park|parking\s?bay|bay\b|garage)/i;
+const RESIDENCE_KEYWORDS_REGEX = /(residence|residences|hostel|hostels|dorm|dormitory|student\s?housing|accommodation|lodgings)/i;
+const RES_ABBREV_REGEX = /\bres\b/i;
+const KNOWN_RESIDENCE_NAMES = new Set([
+  'letaba',
+  'onderberg',
+  'loskop',
+  'deekap',
+  'dee kap',
+  'd-kap',
+  'd kap',
+  'dkp',
+]);
 
 const prettifyLabel = (value) => {
   if (typeof value !== 'string' || value.length === 0) return null;
@@ -49,22 +66,19 @@ const getCategoryMeta = (venue) => {
   if (category && CATEGORY_STYLES[category]) {
     return CATEGORY_STYLES[category];
   }
-
-  const categoryString = typeof category === 'string' ? category.toLowerCase() : '';
-  if (categoryString.includes('food') || categoryString.includes('dining')) {
-    return CATEGORY_STYLES.Food;
-  }
-
-  const venueName = venue?.name || '';
-  if (FOOD_KEYWORDS_REGEX.test(venueName)) {
-    return CATEGORY_STYLES.Food;
-  }
-
+  const name = venue?.name || '';
+  const c = normalizeName(category || '');
+  const n = normalizeName(name);
+  if (KNOWN_RESIDENCE_NAMES.has(n)) return CATEGORY_STYLES.Residence;
+  if (c.includes('cafeteria') || n.includes('cafeteria') || FOOD_KEYWORDS_REGEX.test(name)) return CATEGORY_STYLES.Food;
+  if (c.includes('administration') || n.includes('administration') || ADMIN_KEYWORDS_REGEX.test(name)) return CATEGORY_STYLES.Admin;
+  if (c.includes('education') || n.includes('lecture') || LECTURE_KEYWORDS_REGEX.test(name)) return CATEGORY_STYLES.Education;
+  if (c.includes('library') || n.includes('library') || LIBRARY_KEYWORDS_REGEX.test(name)) return CATEGORY_STYLES.Libraries;
+  if (c.includes('laboratory') || n.includes('laboratory') || n.includes('technology') || LAB_KEYWORDS_REGEX.test(name)) return CATEGORY_STYLES.ComputerLabs;
+  if (c.includes('parking') || n.includes('parking') || PARKING_KEYWORDS_REGEX.test(name)) return CATEGORY_STYLES.ParkingBay;
+  if (c.includes('residence') || n.includes('residence') || RESIDENCE_KEYWORDS_REGEX.test(name) || RES_ABBREV_REGEX.test(name)) return CATEGORY_STYLES.Residence;
   const prettyLabel = prettifyLabel(category) || CATEGORY_STYLES.default.label;
-  return {
-    ...CATEGORY_STYLES.default,
-    label: prettyLabel,
-  };
+  return { ...CATEGORY_STYLES.default, label: prettyLabel };
 };
 
 export default function HomeScreen() {
@@ -80,7 +94,8 @@ export default function HomeScreen() {
     longitudeDelta: 0.001,
   });
   const [userLocation, setUserLocation] = useState(null);
-  const [isFollowingUser, setIsFollowingUser] = useState(true);
+  const [stableUserLocation, setStableUserLocation] = useState(null);
+  const [isFollowingUser, setIsFollowingUser] = useState(false);
   const [routeCoordinates, setRouteCoordinates] = useState([]);
   const [selectedVenue, setSelectedVenue] = useState(null);
   const [searchResults, setSearchResults] = useState([]);
@@ -105,6 +120,7 @@ export default function HomeScreen() {
   // Guard to avoid recursive region updates
   const isProgrammaticRegionChange = useRef(false);
   const lastProgrammaticRegionChangeAt = useRef(0);
+  const accuracyWarnAt = useRef(0);
   const isRegionDifferent = (a, b) => {
     if (!a || !b) return true;
     const eps = 1e-6;
@@ -164,6 +180,7 @@ export default function HomeScreen() {
         const { latitude, longitude, accuracy } = location.coords;
         const locationData = { latitude, longitude, accuracy };
         setUserLocation(locationData);
+        setStableUserLocation(locationData);
         setLocationAccuracy(accuracy);
         // Mark programmatic change before updating region
         isProgrammaticRegionChange.current = true;
@@ -173,8 +190,8 @@ export default function HomeScreen() {
         const watcher = await Location.watchPositionAsync(
           {
             accuracy: Location.Accuracy.Balanced,
-            timeInterval: 5000, // reduce frequent updates
-            distanceInterval: 10, // ignore very small movements
+            timeInterval: 5000,
+            distanceInterval: 15,
           },
           (newLocation) => {
             const { latitude: newLat, longitude: newLng, speed, accuracy } = newLocation.coords;
@@ -186,9 +203,9 @@ export default function HomeScreen() {
                 newLat, newLng, userLocation.latitude, userLocation.longitude
               );
               
-              const isStationary = !speed || speed < 0.5; // < 0.5 m/s
-              const isSmallMovement = movementDistance < 8; // < 8 meters
-              const isLowAccuracy = !accuracy || accuracy > 25; // accuracy worse than 25m
+              const isStationary = !speed || speed < 0.5;
+              const isSmallMovement = movementDistance < 15;
+              const isLowAccuracy = !accuracy || accuracy > 20;
               
               if (isStationary && isSmallMovement && isLowAccuracy) {
                 // Skip this update - likely GPS drift
@@ -206,9 +223,10 @@ export default function HomeScreen() {
                 newLat, newLng, userLocation.latitude, userLocation.longitude
               ) : 10; // Default to significant movement if no previous location
               
+              const isWalking = (speed && speed >= 1.0) || movementDistance >= 12;
+              const hasGoodAccuracy = accuracy && accuracy <= 20;
               if (!speed || speed < 0.5) {
-                // If stationary, only update region for significant movements
-                if (movementDistance > 5) {
+                if (movementDistance > 12 && hasGoodAccuracy) {
                   updateNavigationInfo(newLocationData);
                   // Mark programmatic change before updating region
                   isProgrammaticRegionChange.current = true;
@@ -218,18 +236,21 @@ export default function HomeScreen() {
                     latitude: newLat,
                     longitude: newLng,
                   }));
+                  setStableUserLocation(newLocationData);
                 }
               } else {
-                // If moving, update normally
-                updateNavigationInfo(newLocationData);
-                // Mark programmatic change before updating region
-                isProgrammaticRegionChange.current = true;
-                lastProgrammaticRegionChangeAt.current = Date.now();
-                setRegion(prevRegion => ({
-                  ...prevRegion,
-                  latitude: newLat,
-                  longitude: newLng,
-                }));
+                if (isWalking && hasGoodAccuracy) {
+                  updateNavigationInfo(newLocationData);
+                  // Mark programmatic change before updating region
+                  isProgrammaticRegionChange.current = true;
+                  lastProgrammaticRegionChangeAt.current = Date.now();
+                  setRegion(prevRegion => ({
+                    ...prevRegion,
+                    latitude: newLat,
+                    longitude: newLng,
+                  }));
+                  setStableUserLocation(newLocationData);
+                }
               }
             }
           }
@@ -310,7 +331,10 @@ export default function HomeScreen() {
       if (typeof locationAccuracy === 'number' && locationAccuracy > 25) {
         setRoutingStatus('Waiting for better GPS accuracy');
         setRoutingError(null);
-        Alert.alert('GPS Accuracy Low', 'Please wait a moment for a better GPS fix before starting navigation.');
+        if ((Date.now() - accuracyWarnAt.current) > 20000) {
+          accuracyWarnAt.current = Date.now();
+          Alert.alert('GPS Accuracy Low', 'Please wait a moment for a better GPS fix before starting navigation.');
+        }
         return;
       }
       const origin = `${userLocation.latitude},${userLocation.longitude}`;
@@ -576,8 +600,8 @@ export default function HomeScreen() {
         <MapView
           style={styles.map}
           region={region}
-          showsUserLocation={true}
-          followsUserLocation={isFollowingUser}
+          showsUserLocation={false}
+          followsUserLocation={false}
           showsMyLocationButton={true}
           minZoomLevel={14}
           maxZoomLevel={20}
@@ -599,7 +623,7 @@ export default function HomeScreen() {
                 userLocation.latitude,
                 userLocation.longitude
               );
-              if (drift > 30) {
+              if (drift > 10) {
                 setIsFollowingUser(false);
               }
             }
@@ -618,7 +642,7 @@ export default function HomeScreen() {
               return null;
             }
 
-            const categoryMeta = getCategoryMeta(venue?.category);
+            const categoryMeta = getCategoryMeta(venue);
             const isSelected = selectedVenue?.name === venue.name;
             const iconColor = categoryMeta.color;
             const iconSize = isSelected ? 24 : 20;
@@ -652,13 +676,23 @@ export default function HomeScreen() {
             );
           })}
 
-          {userLocation && locationAccuracy && (
-            <Circle
-              center={{ latitude: userLocation.latitude, longitude: userLocation.longitude }}
-              radius={getAccuracyRadius(locationAccuracy)}
-              strokeColor="rgba(30,144,255,0.6)"
-              fillColor="rgba(30,144,255,0.2)"
-            />
+          {(stableUserLocation || userLocation) && locationAccuracy && (
+            <>
+              <Marker
+                coordinate={{ latitude: (stableUserLocation || userLocation).latitude, longitude: (stableUserLocation || userLocation).longitude }}
+                anchor={{ x: 0.5, y: 0.5 }}
+              >
+                <View style={styles.userMarkerOuter}>
+                  <View style={styles.userMarkerInner} />
+                </View>
+              </Marker>
+              <Circle
+                center={{ latitude: (stableUserLocation || userLocation).latitude, longitude: (stableUserLocation || userLocation).longitude }}
+                radius={getAccuracyRadius(locationAccuracy)}
+                strokeColor="rgba(30,144,255,0.6)"
+                fillColor="rgba(30,144,255,0.2)"
+              />
+            </>
           )}
 
           {routeCoordinates.length > 1 && (
@@ -767,11 +801,13 @@ export default function HomeScreen() {
                   <Text style={styles.searchResultName}>{venue.name}</Text>
                   {userLocation && (
                     <Text style={styles.searchResultDistance}>
-                      {calculateDistance(
-                        userLocation.latitude,
-                        userLocation.longitude,
-                        venue.latitude,
-                        venue.longitude
+                      {Math.round(
+                        calculateDistance(
+                          userLocation.latitude,
+                          userLocation.longitude,
+                          venue.latitude,
+                          venue.longitude
+                        )
                       )}m away
                     </Text>
                   )}
@@ -1198,5 +1234,21 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 3,
     elevation: 5,
+  },
+  userMarkerOuter: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(39,110,241,0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(39,110,241,0.6)'
+  },
+  userMarkerInner: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: '#276EF1'
   },
 });

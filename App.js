@@ -5,6 +5,7 @@ import RootStack from './navigation/app_nav';
 import LogRocket from '@logrocket/react-native';
 import { SettingsProvider, useSettings } from './contexts/SettingsContext';
 import { OnboardingProvider, useOnboarding } from './contexts/OnboardingContext';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import WelcomeScreen from './screens/WelcomeScreen';
 import OnboardingTourScreen from './screens/OnboardingTourScreen';
 
@@ -44,11 +45,13 @@ function AppNavigator() {
 
 export default function App() {
   return (
-    <SettingsProvider>
-      <OnboardingProvider>
-        <AppNavigator />
-      </OnboardingProvider>
-    </SettingsProvider>
+    <SafeAreaProvider>
+      <SettingsProvider>
+        <OnboardingProvider>
+          <AppNavigator />
+        </OnboardingProvider>
+      </SettingsProvider>
+    </SafeAreaProvider>
   );
 }
 

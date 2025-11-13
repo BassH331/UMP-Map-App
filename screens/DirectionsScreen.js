@@ -43,6 +43,7 @@ export default function DirectionsScreen({ route }) {
     isNavigating: false,
     isFollowingUser: true,
     userLocation: null,
+    stableUserLocation: null,
     coords: null,
     routingSource: null,
     routingStatus: null,
@@ -59,6 +60,7 @@ export default function DirectionsScreen({ route }) {
   // Guard to avoid recursive region updates
   const isProgrammaticRegionChange = useRef(false);
   const lastProgrammaticRegionChangeAt = useRef(0);
+  const accuracyWarnAt = useRef(0);
   const isRegionDifferent = (a, b) => {
     if (!a || !b) return true;
     const eps = 1e-6;
@@ -274,6 +276,7 @@ export default function DirectionsScreen({ route }) {
           ...prev,
           userLocation: location.coords,
           accuracy: location.coords.accuracy,
+          stableUserLocation: location.coords,
           region: {
             latitude: location.coords.latitude,
             longitude: location.coords.longitude,
@@ -284,9 +287,9 @@ export default function DirectionsScreen({ route }) {
 
         watcher = await Location.watchPositionAsync(
           {
-            accuracy: Location.Accuracy.Balanced, // stable updates
-            timeInterval: 5000, // reduce frequent updates
-            distanceInterval: 8, // ignore very small movements
+            accuracy: Location.Accuracy.Balanced,
+            timeInterval: 5000,
+            distanceInterval: 15,
           },
           (newLocation) => {
             if (!isMounted) return;
@@ -305,9 +308,9 @@ export default function DirectionsScreen({ route }) {
                 );
 
                 // Filter out very small movements (GPS jitter) when stationary
-                const isStationary = !coords.speed || coords.speed < 0.5; // < 0.5 m/s
-                const isSmallMovement = movementDistance < 8; // < 8 meters
-                const isLowAccuracy = !coords.accuracy || coords.accuracy > 25; // accuracy worse than 25m
+                const isStationary = !coords.speed || coords.speed < 0.5;
+                const isSmallMovement = movementDistance < 15;
+                const isLowAccuracy = !coords.accuracy || coords.accuracy > 20;
 
                 if (isStationary && isSmallMovement && isLowAccuracy) {
                   // Ignore this update - likely GPS drift
@@ -341,6 +344,12 @@ export default function DirectionsScreen({ route }) {
                   distance: remainingMeters,
                 };
 
+                const isWalking = (!isStationary && movementDistance > 12) || (coords.speed && coords.speed >= 1.0);
+                const hasGoodAccuracy = coords.accuracy && coords.accuracy <= 20;
+                if (isWalking && hasGoodAccuracy) {
+                  next.stableUserLocation = coords;
+                }
+
                 // Compute ETA using current speed (m/s) with mode-based fallback
                 const speedMps = coords.speed || 0;
                 const isDriving = prev.travelMode === 'drive';
@@ -363,7 +372,7 @@ export default function DirectionsScreen({ route }) {
                 next.etaSeconds = etaSec;
 
                 // Update map region when follow-user is enabled and auto-zoom is on
-                if (prev.isFollowingUser && autoZoom && (!isStationary || movementDistance > 5)) {
+                if (prev.isFollowingUser && autoZoom && isWalking && hasGoodAccuracy) {
                   next.region = {
                     latitude: coords.latitude,
                     longitude: coords.longitude,
@@ -418,9 +427,11 @@ export default function DirectionsScreen({ route }) {
 
     // Gate routing on minimum accuracy to avoid incorrect routes when standing still
     if (typeof state.accuracy === 'number' && state.accuracy > 25) {
-      console.warn('Low GPS accuracy; waiting before routing');
       setState(prev => ({ ...prev, routingStatus: 'Waiting for better GPS accuracy', routingError: null }));
-      Alert.alert('GPS Accuracy Low', 'Please wait a moment for a better GPS fix before starting navigation.');
+      if ((Date.now() - accuracyWarnAt.current) > 20000) {
+        accuracyWarnAt.current = Date.now();
+        Alert.alert('GPS Accuracy Low', 'Please wait a moment for a better GPS fix before starting navigation.');
+      }
       return;
     }
 
@@ -466,6 +477,35 @@ export default function DirectionsScreen({ route }) {
           routeTotalDistance: totalDistance,
           routeTotalDuration: totalDuration,
         }));
+        // Compute initial remaining distance and ETA immediately
+        try {
+          const hasRoute = coordinates && coordinates.length > 1;
+          const hasLocs = state.userLocation && state.coords;
+          let initialRemaining = null;
+          if (hasRoute && hasLocs) {
+            const nearestIdx = findNearestIndexOnRoute(coordinates, state.userLocation.latitude, state.userLocation.longitude);
+            const nearestPt = nearestIdx >= 0 ? coordinates[nearestIdx] : null;
+            const toPolyline = nearestPt ? haversineMeters(state.userLocation.latitude, state.userLocation.longitude, nearestPt.latitude, nearestPt.longitude) : 0;
+            const alongRoute = sumPolylineDistanceFrom(coordinates, Math.max(0, nearestIdx));
+            initialRemaining = Math.round(toPolyline + alongRoute);
+          } else if (hasLocs) {
+            initialRemaining = calculateDistance(state.userLocation.latitude, state.userLocation.longitude, state.coords.latitude, state.coords.longitude);
+          }
+          let initialEta = null;
+          if (initialRemaining != null && initialRemaining > 0) {
+            if (typeof totalDistance === 'number' && typeof totalDuration === 'number' && totalDistance > 0) {
+              const ratio = Math.min(1, initialRemaining / totalDistance);
+              initialEta = Math.round(totalDuration * ratio);
+            }
+          } else if (typeof totalDuration === 'number') {
+            initialEta = Math.round(totalDuration);
+          }
+          if (initialRemaining != null || initialEta != null) {
+            setState(prev => ({ ...prev, distance: initialRemaining ?? prev.distance, etaSeconds: initialEta ?? prev.etaSeconds }));
+          }
+        } catch (e) {
+          // swallow initial compute errors; watcher will update next
+        }
       } else {
         // OpenRouteService for walking
         const ORS_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjY3MjZjZDdkY2M3ZjQ1ODViNGM5MzU2YTFlODk2NWM4IiwiaCI6Im11cm11cjY0In0=';
@@ -488,6 +528,35 @@ export default function DirectionsScreen({ route }) {
             routeTotalDistance: totalDistance,
             routeTotalDuration: totalDuration,
           }));
+          // Compute initial remaining distance and ETA immediately
+          try {
+            const hasRoute = coordinates && coordinates.length > 1;
+            const hasLocs = state.userLocation && state.coords;
+            let initialRemaining = null;
+            if (hasRoute && hasLocs) {
+              const nearestIdx = findNearestIndexOnRoute(coordinates, state.userLocation.latitude, state.userLocation.longitude);
+              const nearestPt = nearestIdx >= 0 ? coordinates[nearestIdx] : null;
+              const toPolyline = nearestPt ? haversineMeters(state.userLocation.latitude, state.userLocation.longitude, nearestPt.latitude, nearestPt.longitude) : 0;
+              const alongRoute = sumPolylineDistanceFrom(coordinates, Math.max(0, nearestIdx));
+              initialRemaining = Math.round(toPolyline + alongRoute);
+            } else if (hasLocs) {
+              initialRemaining = calculateDistance(state.userLocation.latitude, state.userLocation.longitude, state.coords.latitude, state.coords.longitude);
+            }
+            let initialEta = null;
+            if (initialRemaining != null && initialRemaining > 0) {
+              if (typeof totalDistance === 'number' && typeof totalDuration === 'number' && totalDistance > 0) {
+                const ratio = Math.min(1, initialRemaining / totalDistance);
+                initialEta = Math.round(totalDuration * ratio);
+              }
+            } else if (typeof totalDuration === 'number') {
+              initialEta = Math.round(totalDuration);
+            }
+            if (initialRemaining != null || initialEta != null) {
+              setState(prev => ({ ...prev, distance: initialRemaining ?? prev.distance, etaSeconds: initialEta ?? prev.etaSeconds }));
+            }
+          } catch (e) {
+            // swallow initial compute errors; watcher will update next
+          }
         } else {
           throw new Error('No walking route found from OpenRouteService');
         }
@@ -619,8 +688,8 @@ export default function DirectionsScreen({ route }) {
           ref={mapRef}
           style={{ flex: 1 }}
           region={state.region}
-          showsUserLocation={true}
-          followsUserLocation={state.isFollowingUser}
+          showsUserLocation={false}
+          followsUserLocation={false}
           showsMyLocationButton={true}
           minZoomLevel={14}
           maxZoomLevel={20}
@@ -645,7 +714,7 @@ export default function DirectionsScreen({ route }) {
                   prev.userLocation.latitude,
                   prev.userLocation.longitude
                 );
-                if (drift > 30 && prev.isFollowingUser) {
+                if (drift > 10 && prev.isFollowingUser) {
                   next.isFollowingUser = false;
                   changed = true;
                 }
@@ -668,13 +737,23 @@ export default function DirectionsScreen({ route }) {
             />
           )}
 
-          {state.userLocation && state.accuracy && (
-            <Circle
-              center={{ latitude: state.userLocation.latitude, longitude: state.userLocation.longitude }}
-              radius={getAccuracyRadius(state.accuracy)}
-              strokeColor="rgba(30,144,255,0.6)"
-              fillColor="rgba(30,144,255,0.2)"
-            />
+          {(state.stableUserLocation || state.userLocation) && state.accuracy && (
+            <>
+              <Marker
+                coordinate={{ latitude: (state.stableUserLocation || state.userLocation).latitude, longitude: (state.stableUserLocation || state.userLocation).longitude }}
+                anchor={{ x: 0.5, y: 0.5 }}
+              >
+                <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(39,110,241,0.25)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(39,110,241,0.6)' }}>
+                  <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: '#276EF1' }} />
+                </View>
+              </Marker>
+              <Circle
+                center={{ latitude: (state.stableUserLocation || state.userLocation).latitude, longitude: (state.stableUserLocation || state.userLocation).longitude }}
+                radius={getAccuracyRadius(state.accuracy)}
+                strokeColor="rgba(30,144,255,0.6)"
+                fillColor="rgba(30,144,255,0.2)"
+              />
+            </>
           )}
 
           {state.routeCoordinates.length > 1 && (
@@ -690,7 +769,7 @@ export default function DirectionsScreen({ route }) {
 
         </MapView>
         {/* Follow toggle overlay (outside MapView to avoid native insertion errors) */}
-        {!state.isFollowingUser && state.userLocation && (
+        {!state.isFollowingUser && (state.stableUserLocation || state.userLocation) && (
           <TouchableOpacity
             style={{ position: 'absolute', bottom: 20, right: 20, backgroundColor: '#fff', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 4, elevation: 3, flexDirection: 'row', alignItems: 'center', zIndex: 2000 }}
             onPress={() => {
@@ -702,8 +781,8 @@ export default function DirectionsScreen({ route }) {
                 isFollowingUser: true,
                 region: {
                   ...prev.region,
-                  latitude: prev.userLocation?.latitude || prev.region.latitude,
-                  longitude: prev.userLocation?.longitude || prev.region.longitude,
+                  latitude: (prev.stableUserLocation?.latitude) || (prev.userLocation?.latitude) || prev.region.latitude,
+                  longitude: (prev.stableUserLocation?.longitude) || (prev.userLocation?.longitude) || prev.region.longitude,
                 }
               }));
             }}
