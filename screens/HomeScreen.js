@@ -856,49 +856,7 @@ export default function HomeScreen() {
         </TouchableOpacity>
       )}
 
-      {/* Real-time GPS Indicator */}
-      {isNavigating && (
-        <>
-          <View style={styles.realTimeStatus}>
-            <Text style={styles.realTimeText}>🔴 LIVE GPS Tracking</Text>
-          </View>
-          <View style={[styles.routingStatusBanner, { backgroundColor: routingError ? theme.colors.dangerGlass : theme.colors.primaryGlass }] }>
-            {routingError ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Text style={styles.routingStatusText}>Error: {routingError}</Text>
-                <TouchableOpacity
-                  style={styles.retryButton}
-                  onPress={() => {
-                    if (selectedVenue) {
-                      console.log('🔁 Retrying route for', selectedVenue.name);
-                      setRoutingStatus('Retrying');
-                      setRoutingError(null);
-                      getRoute(selectedVenue);
-                    } else {
-                      Alert.alert('Retry Unavailable', 'No destination selected to retry.');
-                    }
-                  }}
-                >
-                  <Text style={styles.retryText}>Retry</Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-
-                <Text
-                  style={[styles.routingStatusText, { flex: 1, marginRight: 8 }]}
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                >
-                  Routing: {routingSource || 'Unknown'} — {routingStatus || 'Idle'}
-                </Text>
-
-                {/* Route toggle removed: ORS-only */}
-              </View>
-            )}
-          </View>
-        </>
-      )}
+      
       {/* Campus RoutePicker removed: ORS-only */}
 
     </View>

@@ -920,38 +920,7 @@ export default function DirectionsScreen({ route }) {
             </TouchableOpacity>
           </Animated.View>
 
-          <View style={styles.realTimeStatus}>
-            <Text style={styles.realTimeText}>🔴 LIVE GPS Tracking</Text>
-          </View>
-          <View style={[styles.routingStatusBanner, { backgroundColor: state.routingError ? theme.colors.dangerGlass : theme.colors.primaryGlass }] }>
-            {state.routingError ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Text style={[styles.routingStatusText, { flex: 1 }]}>Error: {state.routingError}</Text>
-                <TouchableOpacity
-                  style={styles.retryButton}
-                  onPress={() => {
-                    console.log('🔁 Retrying route for', destination.name);
-                    setState(prev => ({ ...prev, routingStatus: 'Retrying', routingError: null }));
-                    getRoute();
-                  }}
-                >
-                  <Text style={styles.retryText}>Retry</Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-
-
-                <Text
-                  style={[styles.routingStatusText, { flex: 1, marginRight: 8 }]}
-                  numberOfLines={1}
-                  ellipsizeMode="tail"
-                >
-                  Routing: {state.routingSource || 'Unknown'} — {state.routingStatus || 'Idle'}
-                </Text>
-              </View>
-            )}
-          </View>
+          
         </>
       )}
 
