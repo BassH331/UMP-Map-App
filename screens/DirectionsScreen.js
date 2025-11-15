@@ -389,7 +389,6 @@ export default function DirectionsScreen({ route }) {
                   derivedKmh = mps * 3.6;
                 }
                 lastLocRef.current = { lat: coords.latitude, lon: coords.longitude, t: now };
-                const jitter = Math.max(typeof coords.accuracy === 'number' ? coords.accuracy : 25, 20);
                 const rawKmh = coords.speed ? coords.speed * 3.6 : 0;
                 const trustedKmh = (coords.accuracy && coords.accuracy <= 20 && movementDistance >= jitter && rawKmh >= 0.5)
                   ? rawKmh
