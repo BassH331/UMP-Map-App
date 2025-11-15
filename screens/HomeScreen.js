@@ -18,7 +18,6 @@ import { fetchAllCoordinates } from '../api/coordinates';
 import { useSettings } from '../contexts/SettingsContext';
 import NavigationPanel from '../components/NavigationPanel';
 import { bestMatches, normalizeName } from '../utils/nameMatch';
-// Campus routing removed: enforce OpenRouteService-only
 import theme from '../utils/theme';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -87,6 +86,12 @@ export default function HomeScreen() {
   const route = useRoute();
   const { autoZoom, mapViewType, showBuildingNames } = useSettings();
 
+  // Map rotation states
+  const [mapHeading, setMapHeading] = useState(0);
+  const [isHeadingUp, setIsHeadingUp] = useState(true);
+  const [userHeading, setUserHeading] = useState(null);
+  const mapRef = useRef(null);
+
   const [region, setRegion] = useState({
     latitude: -25.43652,
     longitude: 30.9818,
@@ -110,14 +115,12 @@ export default function HomeScreen() {
   const [routingSource, setRoutingSource] = useState(null);
   const [routingStatus, setRoutingStatus] = useState(null);
   const [routingError, setRoutingError] = useState(null);
-  // Campus routing mode removed; ORS-only
   const [routeTotalDistance, setRouteTotalDistance] = useState(null);
   const [routeTotalDuration, setRouteTotalDuration] = useState(null);
   const [travelMode, setTravelMode] = useState('walk');
   const [etaSeconds, setEtaSeconds] = useState(null);
   const [hasArrived, setHasArrived] = useState(false);
 
-  // Guard to avoid recursive region updates
   const isProgrammaticRegionChange = useRef(false);
   const lastProgrammaticRegionChangeAt = useRef(0);
   const accuracyWarnAt = useRef(0);
@@ -173,7 +176,7 @@ export default function HomeScreen() {
 
       try {
         let location = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced, // More stable than BestForNavigation
+          accuracy: Location.Accuracy.Balanced,
           timeout: 10000,
         });
 
@@ -182,7 +185,6 @@ export default function HomeScreen() {
         setUserLocation(locationData);
         setStableUserLocation(locationData);
         setLocationAccuracy(accuracy);
-        // Mark programmatic change before updating region
         isProgrammaticRegionChange.current = true;
         lastProgrammaticRegionChangeAt.current = Date.now();
         setRegion({ latitude, longitude, latitudeDelta: 0.002, longitudeDelta: 0.002 });
@@ -197,38 +199,36 @@ export default function HomeScreen() {
             const { latitude: newLat, longitude: newLng, speed, accuracy } = newLocation.coords;
             const newLocationData = { latitude: newLat, longitude: newLng, accuracy };
             
-            // Filter out small movements when stationary to reduce GPS drift
             if (userLocation) {
               const movementDistance = calculateDistance(
                 newLat, newLng, userLocation.latitude, userLocation.longitude
               );
-              
               const isStationary = !speed || speed < 0.5;
-              const isSmallMovement = movementDistance < 15;
-              const isLowAccuracy = !accuracy || accuracy > 20;
-              
-              if (isStationary && isSmallMovement && isLowAccuracy) {
-                // Skip this update - likely GPS drift
+              const jitter = Math.max(typeof accuracy === 'number' ? accuracy : 25, 20);
+              if (isStationary && movementDistance < jitter) {
                 return;
               }
             }
             
             setUserLocation(newLocationData);
             setLocationAccuracy(accuracy);
-            setCurrentSpeed(speed ? Math.round(speed * 3.6) : 0);
+            const jitter = Math.max(typeof accuracy === 'number' ? accuracy : 25, 20);
+            const currentKmh = (speed && speed >= 0.5 && locationAccuracy && locationAccuracy <= 20 && userLocation && calculateDistance(newLat, newLng, userLocation.latitude, userLocation.longitude) >= jitter)
+              ? Math.round(speed * 3.6)
+              : 0;
+            setCurrentSpeed(currentKmh);
 
-            // Update map region when follow-user is enabled and auto-zoom is on
             if (isFollowingUser && autoZoom) {
               const movementDistance = userLocation ? calculateDistance(
                 newLat, newLng, userLocation.latitude, userLocation.longitude
-              ) : 10; // Default to significant movement if no previous location
+              ) : 10;
               
-              const isWalking = (speed && speed >= 1.0) || movementDistance >= 12;
+              const jitter = Math.max(typeof accuracy === 'number' ? accuracy : 25, 20);
+              const isWalking = (speed && speed >= 1.0) || movementDistance >= jitter;
               const hasGoodAccuracy = accuracy && accuracy <= 20;
               if (!speed || speed < 0.5) {
-                if (movementDistance > 12 && hasGoodAccuracy) {
+                if (movementDistance > jitter && hasGoodAccuracy) {
                   updateNavigationInfo(newLocationData);
-                  // Mark programmatic change before updating region
                   isProgrammaticRegionChange.current = true;
                   lastProgrammaticRegionChangeAt.current = Date.now();
                   setRegion(prevRegion => ({
@@ -241,7 +241,6 @@ export default function HomeScreen() {
               } else {
                 if (isWalking && hasGoodAccuracy) {
                   updateNavigationInfo(newLocationData);
-                  // Mark programmatic change before updating region
                   isProgrammaticRegionChange.current = true;
                   lastProgrammaticRegionChangeAt.current = Date.now();
                   setRegion(prevRegion => ({
@@ -269,13 +268,52 @@ export default function HomeScreen() {
     };
   }, [selectedVenue, isNavigating]);
 
+  // Compass/Heading tracking
+  useEffect(() => {
+    let headingSubscription = null;
+
+    const startHeadingUpdates = async () => {
+      try {
+        const isAvailable = await Location.hasServicesEnabledAsync();
+        if (!isAvailable) return;
+
+        headingSubscription = await Location.watchHeadingAsync((headingData) => {
+          const { trueHeading, magHeading } = headingData;
+          const heading = trueHeading >= 0 ? trueHeading : magHeading;
+          
+          setUserHeading(heading);
+          
+          if (isHeadingUp && isNavigating) {
+            setMapHeading(heading);
+            
+            if (mapRef.current && mapRef.current.animateCamera) {
+              mapRef.current.animateCamera({
+                heading: heading,
+                pitch: 0,
+              }, { duration: 500 });
+            }
+          }
+        });
+      } catch (error) {
+        console.log('Heading tracking error:', error);
+      }
+    };
+
+    startHeadingUpdates();
+
+    return () => {
+      if (headingSubscription) {
+        headingSubscription.remove();
+      }
+    };
+  }, [isHeadingUp, isNavigating]);
+
   useEffect(() => {
     if (searchQuery.trim() === '') {
       setSearchResults([]);
       setShowSearchResults(false);
       return;
     }
-    // Use fuzzy matching against venue names
     const filtered = bestMatches(searchQuery, venues, (v) => v.name || '');
     setSearchResults(filtered);
     setShowSearchResults(true);
@@ -287,7 +325,6 @@ export default function HomeScreen() {
     setShowSearchResults(false);
   };
 
-  // Decode Google encoded polyline to array of { latitude, longitude }
   const decodePolyline = (encoded) => {
     if (!encoded || typeof encoded !== 'string') return [];
     let index = 0;
@@ -327,7 +364,6 @@ export default function HomeScreen() {
     }
 
     try {
-      // Gate routing on accuracy to avoid incorrect routes when stationary
       if (typeof locationAccuracy === 'number' && locationAccuracy > 25) {
         setRoutingStatus('Waiting for better GPS accuracy');
         setRoutingError(null);
@@ -339,10 +375,9 @@ export default function HomeScreen() {
       }
       const origin = `${userLocation.latitude},${userLocation.longitude}`;
       const dest = `${destination.latitude},${destination.longitude}`;
-  const GOOGLE_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || 'AIzaSyBN0jCFJUFC9Y-iBLeMN6evtwztLHLfsHE';
+      const GOOGLE_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || 'AIzaSyBN0jCFJUFC9Y-iBLeMN6evtwztLHLfsHE';
 
       if (travelMode === 'drive') {
-        // Google-only for driving; no fallback
         if (!GOOGLE_API_KEY) {
           setRoutingError('Missing Google Maps API key (EXPO_PUBLIC_GOOGLE_MAPS_API_KEY)');
           setRoutingStatus('Routing failed');
@@ -377,7 +412,6 @@ export default function HomeScreen() {
           throw new Error('No driving route found from Google Directions');
         }
       } else {
-        // Walking uses OpenRouteService
         setRoutingSource('OpenRouteService');
         setRoutingStatus('Fetching route');
         setRoutingError(null);
@@ -393,8 +427,8 @@ export default function HomeScreen() {
           }));
           const props = data.features[0].properties || {};
           const summary = props.summary || (props.segments && props.segments[0]) || {};
-          const totalDistance = typeof summary.distance === 'number' ? summary.distance : null; // meters
-          const totalDuration = typeof summary.duration === 'number' ? summary.duration : null; // seconds
+          const totalDistance = typeof summary.distance === 'number' ? summary.distance : null;
+          const totalDuration = typeof summary.duration === 'number' ? summary.duration : null;
           setRouteTotalDistance(totalDistance);
           setRouteTotalDuration(totalDuration);
           console.log('🗺️ Received walking route from OpenRouteService');
@@ -414,16 +448,14 @@ export default function HomeScreen() {
     }
   };
 
-  // Refetch route when travel mode changes to ensure geometry is mode-appropriate
   useEffect(() => {
     if (selectedVenue && isNavigating) {
       getRoute(selectedVenue);
     }
   }, [travelMode]);
 
-  // Helper function to calculate distance between two coordinates
   const calculateDistance = (lat1, lon1, lat2, lon2) => {
-    const R = 6371; // Radius of the Earth in kilometers
+    const R = 6371;
     const dLat = (lat2 - lat1) * Math.PI / 180;
     const dLon = (lon2 - lon1) * Math.PI / 180;
     const a = 
@@ -431,23 +463,26 @@ export default function HomeScreen() {
       Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * 
       Math.sin(dLon/2) * Math.sin(dLon/2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-    const distance = R * c * 1000; // Distance in meters
+    const distance = R * c * 1000;
     return distance;
   };
 
   const handleVenueSelect = (venue) => {
-    // Do not auto-start navigation; just select the venue
-    setSelectedVenue(venue);
-    setPanelVisible(true);
     setShowSearchResults(false);
+    navigation.navigate('Directions', {
+      destination: {
+        name: venue.name,
+        latitude: venue.latitude,
+        longitude: venue.longitude,
+        ...venue,
+      },
+    });
   };
 
   const updateNavigationInfo = (currentLocation) => {
     if (!selectedVenue) return;
-    // Prefer remaining distance along the fetched route polyline
     let routeRemaining = null;
     if (routeCoordinates && routeCoordinates.length > 1) {
-      // Find nearest polyline point to current location
       const haversineMeters = (lat1, lon1, lat2, lon2) => {
         const R = 6371e3;
         const dLat = (lat2 - lat1) * Math.PI / 180;
@@ -464,7 +499,7 @@ export default function HomeScreen() {
         const d = haversineMeters(currentLocation.latitude, currentLocation.longitude, routeCoordinates[i].latitude, routeCoordinates[i].longitude);
         if (d < bestDist) { bestDist = d; bestIdx = i; }
       }
-      let sum = bestDist; // include distance to the nearest polyline point
+      let sum = bestDist;
       for (let i = bestIdx; i < routeCoordinates.length - 1; i++) {
         const a = routeCoordinates[i];
         const b = routeCoordinates[i + 1];
@@ -481,10 +516,9 @@ export default function HomeScreen() {
     const distance = routeRemaining ?? straightRemaining;
     setDistanceToDestination(distance);
 
-    // Compute ETA based on selected travel mode, using same route geometry
     const speedMps = currentSpeed && currentSpeed > 0 ? (currentSpeed / 3.6) : 0;
-    const WALK_MPS = 1.389; // ~5 km/h fallback
-    const CAR_MPS = 13.9;   // ~50 km/h fallback
+    const WALK_MPS = 1.389;
+    const CAR_MPS = 13.9;
     const walkSpeed = speedMps >= 0.5 ? speedMps : WALK_MPS;
     const driveSpeed = speedMps >= 6 ? speedMps : CAR_MPS;
     const selectedSpeed = travelMode === 'drive' ? driveSpeed : walkSpeed;
@@ -492,7 +526,6 @@ export default function HomeScreen() {
     let eta;
     if (distance != null && distance > 0) {
       if (routeTotalDistance && routeTotalDuration && routeTotalDistance > 0) {
-        // Scale the official route duration by how much is left
         const ratio = Math.min(1, distance / routeTotalDistance);
         eta = Math.round(routeTotalDuration * ratio);
       } else if (selectedSpeed && selectedSpeed > 0) {
@@ -541,13 +574,6 @@ export default function HomeScreen() {
     setShowSearchResults(false);
     clearSearch();
     getRoute(venue);
-
-    // Removed auto-start alert to reduce interruption; start is explicit
-    // Alert.alert(
-    //   '🚀 Navigation Started',
-    //   `Real-time navigation to ${venue.name} has started.`,
-    //   [{ text: 'OK' }]
-    // );
   };
 
   const stopNavigation = () => {
@@ -562,7 +588,29 @@ export default function HomeScreen() {
     Alert.alert('Navigation Stopped', 'You have stopped navigation.');
   };
 
-  // Campus cached route selection removed
+  const toggleMapOrientation = () => {
+    setIsHeadingUp(prev => !prev);
+    
+    if (isHeadingUp) {
+      setMapHeading(0);
+      if (mapRef.current && mapRef.current.animateCamera) {
+        mapRef.current.animateCamera({
+          heading: 0,
+          pitch: 0,
+        }, { duration: 500 });
+      }
+    } else {
+      if (userHeading !== null) {
+        setMapHeading(userHeading);
+        if (mapRef.current && mapRef.current.animateCamera) {
+          mapRef.current.animateCamera({
+            heading: userHeading,
+            pitch: 0,
+          }, { duration: 500 });
+        }
+      }
+    }
+  };
 
   const handleCategoryPress = (category) => {
     navigation.navigate(category);
@@ -575,12 +623,11 @@ export default function HomeScreen() {
     }
   };
 
-  // Get accuracy status color
   const getAccuracyColor = () => {
     if (!locationAccuracy) return '#999';
-    if (locationAccuracy <= 5) return '#4CAF50'; // Excellent
-    if (locationAccuracy <= 15) return '#FFC107'; // Good
-    return '#FF5722'; // Poor
+    if (locationAccuracy <= 5) return '#4CAF50';
+    if (locationAccuracy <= 15) return '#FFC107';
+    return '#FF5722';
   };
 
   const retryLoadVenues = async () => {
@@ -598,6 +645,7 @@ export default function HomeScreen() {
     <View style={styles.container}>
       {Platform.OS !== 'web' ? (
         <MapView
+          ref={mapRef}
           style={styles.map}
           region={region}
           showsUserLocation={false}
@@ -606,13 +654,13 @@ export default function HomeScreen() {
           minZoomLevel={14}
           maxZoomLevel={20}
           mapType={mapViewType}
+          rotateEnabled={true}
+          pitchEnabled={false}
           onRegionChangeComplete={(newRegion) => {
-            // Ignore events shortly after programmatic changes
             if (isProgrammaticRegionChange.current || (Date.now() - lastProgrammaticRegionChangeAt.current) < 200) {
               isProgrammaticRegionChange.current = false;
               return;
             }
-            // Only commit if significantly different to avoid redundant renders
             if (isRegionDifferent(region, newRegion)) {
               setRegion(newRegion);
             }
@@ -704,8 +752,7 @@ export default function HomeScreen() {
           )}
         </MapView>
       ) : (
-        <View style={[styles.map, { justifyContent: 'center', alignItems: 'center', backgroundColor: '#f0f0f0' }]}
-        >
+        <View style={[styles.map, { justifyContent: 'center', alignItems: 'center', backgroundColor: '#f0f0f0' }]}>
           <Text style={{ fontSize: 18, color: '#666', textAlign: 'center', marginBottom: 20 }}>
             🗺️ UMP Campus Map
           </Text>
@@ -719,8 +766,7 @@ export default function HomeScreen() {
         </View>
       )}
 
-      <View style={styles.categoryContainer}
-      >
+      <View style={styles.categoryContainer}>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -778,6 +824,35 @@ export default function HomeScreen() {
         </ScrollView>
       </View>
 
+      {/* Compass Button */}
+      {Platform.OS !== 'web' && (
+        <TouchableOpacity
+          style={styles.compassButton}
+          onPress={toggleMapOrientation}
+          activeOpacity={0.7}
+        >
+          <View style={[styles.compassIcon, { transform: [{ rotate: `${-mapHeading}deg` }] }]}>
+            <Ionicons 
+              name="navigate" 
+              size={24} 
+              color={isHeadingUp ? theme.colors.primary : '#666'} 
+            />
+          </View>
+          <Text style={styles.compassText}>
+            {isHeadingUp ? 'Heading' : 'North'}
+          </Text>
+        </TouchableOpacity>
+      )}
+
+      {/* Heading Indicator */}
+      {isHeadingUp && userHeading !== null && Platform.OS !== 'web' && (
+        <View style={styles.headingIndicator}>
+          <Text style={styles.headingText}>
+            {Math.round(userHeading)}°
+          </Text>
+        </View>
+      )}
+
       {/* Accuracy Indicator */}
       {locationAccuracy && (
         <View style={[styles.accuracyIndicator, { backgroundColor: getAccuracyColor() }]}>
@@ -811,7 +886,7 @@ export default function HomeScreen() {
                       )}m away
                     </Text>
                   )}
-                  <Text style={styles.navigateHint}>Tap to select, then press Start</Text>
+                  <Text style={styles.navigateHint}>Tap to navigate</Text>
                 </TouchableOpacity>
               </View>
             ))}
@@ -855,10 +930,6 @@ export default function HomeScreen() {
           <Text style={styles.navigateButtonText}>Start Navigation</Text>
         </TouchableOpacity>
       )}
-
-      
-      {/* Campus RoutePicker removed: ORS-only */}
-
     </View>
   );
 }
@@ -915,6 +986,48 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontWeight: 'bold',
     fontSize: 13,
+  },
+  compassButton: {
+    position: 'absolute',
+    top: 140,
+    right: 20,
+    backgroundColor: 'white',
+    borderRadius: 30,
+    padding: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+    elevation: 5,
+    alignItems: 'center',
+    zIndex: 998,
+  },
+  compassIcon: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compassText: {
+    fontSize: 9,
+    color: '#666',
+    marginTop: 2,
+    fontWeight: '600',
+  },
+  headingIndicator: {
+    position: 'absolute',
+    top: 220,
+    right: 20,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    borderRadius: 15,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    zIndex: 998,
+  },
+  headingText: {
+    color: 'white',
+    fontSize: 12,
+    fontWeight: 'bold',
   },
   accuracyIndicator: {
     position: 'absolute',
@@ -999,59 +1112,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontWeight: 'bold',
   },
-  navigationInfo: {
-    position: 'absolute',
-    bottom: 50,
-    left: 20,
-    right: 20,
-    backgroundColor: 'rgba(0, 0, 0, 0.9)',
-    padding: 20,
-    borderRadius: 15,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 5,
-    elevation: 8,
-    zIndex: 998,
-  },
-  navigationTitle: {
-    color: '#4CAF50',
-    fontSize: 16,
-    fontWeight: 'bold',
-    marginBottom: 5,
-  },
-  destinationText: {
-    color: 'white',
-    fontSize: 18,
-    fontWeight: 'bold',
-    marginBottom: 15,
-  },
-  navigationStats: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginBottom: 15,
-  },
-  statItem: {
-    alignItems: 'center',
-  },
-  statLabel: {
-    color: '#AAA',
-    fontSize: 12,
-  },
-  statValue: {
-    color: 'white',
-    fontSize: 16,
-    fontWeight: 'bold',
-    marginTop: 2,
-  },
-  markerLabelDark: {
-    color: '#1A237E',
-  },
-  markerArrow: {
-    width: 0,
-    borderRightColor: 'transparent',
-    marginTop: -1,
-  },
   markerIconWrapper: {
     width: 36,
     height: 36,
@@ -1091,37 +1151,6 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '700',
   },
-  stopNavigationButton: {
-    backgroundColor: theme.colors.danger,
-    padding: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  stopNavigationText: {
-    color: '#fff',
-    fontWeight: 'bold',
-    fontSize: 14,
-  },
-  realTimeStatus: {
-    position: 'absolute',
-    top: 90,
-    left: 20,
-    backgroundColor: theme.colors.dangerGlass,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 3,
-    elevation: 6,
-    zIndex: 997,
-  },
-  realTimeText: {
-    color: '#fff',
-    fontWeight: 'bold',
-    fontSize: 12,
-  },
   navigateButton: {
     position: 'absolute',
     bottom: 30,
@@ -1142,56 +1171,6 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontWeight: 'bold',
     fontSize: 15,
-  },
-  routingStatusBanner: {
-    position: 'absolute',
-    top: 130,
-    left: 20,
-    right: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
-    zIndex: 996,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 3,
-    elevation: 5,
-  },
-  routingStatusText: {
-    color: 'white',
-    fontWeight: 'bold',
-    fontSize: 12,
-    textAlign: 'center',
-  },
-  retryButton: {
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    marginLeft: 10,
-    borderWidth: 1,
-    borderColor: theme.colors.surface,
-  },
-  retryText: {
-    color: '#fff',
-    fontWeight: 'bold',
-    fontSize: 12,
-  },
-  fetchErrorBanner: {
-    position: 'absolute',
-    top: 88,
-    left: 20,
-    right: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
-    zIndex: 997,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 3,
-    elevation: 5,
   },
   userMarkerOuter: {
     width: 26,

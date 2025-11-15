@@ -14,14 +14,24 @@ const normalizeSpaces = (str) => {
   return str.replace(/\s*[-–—]\s*/g, '-').replace(/\s+/g, ' ').trim();
 };
 
-// Fetch only building image URLs (and optionally names or IDs)
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const imageCache = new Map();
+let allLinksCache = null;
+let allLinksLoadedAt = 0;
+
 export const fetchBuildingImages = async (name) => {
   try {
+    const key = normalizeSpaces(String(name || '').toLowerCase());
+    const cached = imageCache.get(key);
+    if (cached && (Date.now() - cached.at) < CACHE_TTL_MS) {
+      return cached.value;
+    }
     // First try exact match
     let response = await fetch(`${BASE_URL}/api/links?name=${encodeURIComponent(name)}`);
     if (response.ok) {
       const result = await response.json();
       if (result && result.imageurl) {
+        imageCache.set(key, { value: result, at: Date.now() });
         return result;
       }
     }
@@ -36,19 +46,27 @@ export const fetchBuildingImages = async (name) => {
       if (response.ok) {
         const result = await response.json();
         if (result && result.imageurl) {
+          imageCache.set(key, { value: result, at: Date.now() });
           return result;
         }
       }
     }
 
     // If still no match, fetch all links and do fuzzy matching
-    response = await fetch(`${BASE_URL}/api/links`);
-    if (!response.ok) {
-      throw new Error('Failed to fetch building images');
+    let linksArray = null;
+    const freshAll = allLinksCache && (Date.now() - allLinksLoadedAt) < 10 * 60 * 1000;
+    if (freshAll) {
+      linksArray = allLinksCache;
+    } else {
+      response = await fetch(`${BASE_URL}/api/links`);
+      if (!response.ok) {
+        throw new Error('Failed to fetch building images');
+      }
+      const allLinks = await response.json();
+      linksArray = Array.isArray(allLinks) ? allLinks : [allLinks];
+      allLinksCache = linksArray;
+      allLinksLoadedAt = Date.now();
     }
-    
-    const allLinks = await response.json();
-    const linksArray = Array.isArray(allLinks) ? allLinks : [allLinks];
     
     // Fuzzy matching with typo correction
     const match = linksArray.find(link => {
@@ -64,6 +82,7 @@ export const fetchBuildingImages = async (name) => {
     });
     
     if (match) {
+      imageCache.set(key, { value: match, at: Date.now() });
       return match;
     }
     

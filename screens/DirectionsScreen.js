@@ -37,6 +37,8 @@ export default function DirectionsScreen({ route }) {
     : null;
   const mapRef = useRef(null);
   const apiTimeout = useRef(null);
+  const speedAvgRef = useRef(0);
+  const lastLocRef = useRef({ lat: null, lon: null, t: 0 });
   const { autoZoom, mapViewType, showBuildingNames } = useSettings();
 
   // Get screen dimensions
@@ -69,6 +71,9 @@ export default function DirectionsScreen({ route }) {
     travelMode: 'walk',
     // Campus options removed
   });
+
+  const routeCacheRef = useRef([]);
+  const [isFetchingRoute, setIsFetchingRoute] = useState(false);
 
   useEffect(() => {
     if (state.coords && state.destinationLock) {
@@ -121,6 +126,8 @@ export default function DirectionsScreen({ route }) {
     const rem = mins % 60;
     return `${hours}h ${rem}m`;
   };
+
+  // Removed auto-start; user must press Start to draw the route
 
   // Polyline decoder for Google Directions API
   const decodePolyline = useCallback((encoded) => {
@@ -343,13 +350,9 @@ export default function DirectionsScreen({ route }) {
                   prev.userLocation.longitude
                 );
 
-                // Filter out very small movements (GPS jitter) when stationary
                 const isStationary = !coords.speed || coords.speed < 0.5;
-                const isSmallMovement = movementDistance < 15;
-                const isLowAccuracy = !coords.accuracy || coords.accuracy > 20;
-
-                if (isStationary && isSmallMovement && isLowAccuracy) {
-                  // Ignore this update - likely GPS drift
+                const jitter = Math.max(typeof coords.accuracy === 'number' ? coords.accuracy : 25, 20);
+                if (isStationary && movementDistance < jitter) {
                   return prev;
                 }
                 
@@ -372,15 +375,36 @@ export default function DirectionsScreen({ route }) {
                   }
                 }
 
+                const now = Date.now();
+                let derivedKmh = 0;
+                if (lastLocRef.current && lastLocRef.current.t) {
+                  const dt = (now - lastLocRef.current.t) / 1000;
+                  const dist = calculateDistance(
+                    coords.latitude,
+                    coords.longitude,
+                    lastLocRef.current.lat ?? coords.latitude,
+                    lastLocRef.current.lon ?? coords.longitude
+                  );
+                  const mps = dt > 0 ? dist / dt : 0;
+                  derivedKmh = mps * 3.6;
+                }
+                lastLocRef.current = { lat: coords.latitude, lon: coords.longitude, t: now };
+                const jitter = Math.max(typeof coords.accuracy === 'number' ? coords.accuracy : 25, 20);
+                const rawKmh = coords.speed ? coords.speed * 3.6 : 0;
+                const trustedKmh = (coords.accuracy && coords.accuracy <= 20 && movementDistance >= jitter && rawKmh >= 0.5)
+                  ? rawKmh
+                  : 0;
+                const speedKmh = Math.max(trustedKmh, derivedKmh >= 0.5 ? derivedKmh : 0);
+                speedAvgRef.current = 0.7 * speedAvgRef.current + 0.3 * speedKmh;
                 const next = {
                   ...prev,
                   userLocation: coords,
                   accuracy: coords.accuracy,
-                  speed: coords.speed ? Math.round(coords.speed * 3.6) : 0,
+                  speed: Math.round(speedAvgRef.current),
                   distance: remainingMeters,
                 };
 
-                const isWalking = (!isStationary && movementDistance > 12) || (coords.speed && coords.speed >= 1.0);
+                const isWalking = (!isStationary && movementDistance > Math.max(jitter, 20)) || (speedAvgRef.current >= 1.0);
                 const hasGoodAccuracy = coords.accuracy && coords.accuracy <= 20;
                 if (isWalking && hasGoodAccuracy) {
                   next.stableUserLocation = coords;
@@ -454,8 +478,10 @@ export default function DirectionsScreen({ route }) {
   }, [calculateDistance]);
 
   // Navigation functions with improved error handling
-  const getRoute = useCallback(async () => {
-    if (!state.userLocation || !state.coords) {
+  const getRoute = useCallback(async (originLoc) => {
+    if (isFetchingRoute) return;
+    const originLocation = originLoc || state.userLocation;
+    if (!originLocation || !state.coords) {
       console.warn('Missing location data for route calculation');
       Alert.alert('Error', 'Location data not available. Please wait for GPS to initialize.');
       return;
@@ -472,22 +498,22 @@ export default function DirectionsScreen({ route }) {
     }
 
     try {
+      setIsFetchingRoute(true);
       // Clear any existing timeout
       if (apiTimeout.current) {
         clearTimeout(apiTimeout.current);
         apiTimeout.current = null;
       }
 
-      // Show loading state
+      // Show loading state without clearing current polyline to avoid flicker
       setState(prev => ({
         ...prev,
         isNavigating: true,
-        routeCoordinates: []
       }));
       const ORS_KEY = process.env.EXPO_PUBLIC_ORS_API_KEY || 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjY3MjZjZDdkY2M3ZjQ1ODViNGM5MzU2YTFlODk2NWM4IiwiaCI6Im11cm11cjY0In0=';
       if (state.travelMode === 'drive') {
         setState(prev => ({ ...prev, routingSource: 'OpenRouteService', routingStatus: 'Fetching route', routingError: null }));
-        const resp = await fetch(`https://api.openrouteservice.org/v2/directions/driving-car?api_key=${ORS_KEY}&start=${state.userLocation.longitude},${state.userLocation.latitude}&end=${state.coords.longitude},${state.coords.latitude}`);
+        const resp = await fetch(`https://api.openrouteservice.org/v2/directions/driving-car?api_key=${ORS_KEY}&start=${originLocation.longitude},${originLocation.latitude}&end=${state.coords.longitude},${state.coords.latitude}`);
         const data = await resp.json();
         if (data.features && data.features[0]) {
           const coordinates = data.features[0].geometry.coordinates.map(coord => ({ latitude: coord[1], longitude: coord[0] }));
@@ -495,6 +521,7 @@ export default function DirectionsScreen({ route }) {
           const summary = props.summary || (props.segments && props.segments[0]) || {};
           const totalDistance = typeof summary.distance === 'number' ? summary.distance : null;
           const totalDuration = typeof summary.duration === 'number' ? summary.duration : null;
+          routeCacheRef.current = coordinates;
           setState(prev => ({
             ...prev,
             routingSource: 'OpenRouteService',
@@ -506,16 +533,16 @@ export default function DirectionsScreen({ route }) {
           }));
           try {
             const hasRoute = coordinates && coordinates.length > 1;
-            const hasLocs = state.userLocation && state.coords;
+            const hasLocs = originLocation && state.coords;
             let initialRemaining = null;
             if (hasRoute && hasLocs) {
-              const nearestIdx = findNearestIndexOnRoute(coordinates, state.userLocation.latitude, state.userLocation.longitude);
+              const nearestIdx = findNearestIndexOnRoute(coordinates, originLocation.latitude, originLocation.longitude);
               const nearestPt = nearestIdx >= 0 ? coordinates[nearestIdx] : null;
-              const toPolyline = nearestPt ? haversineMeters(state.userLocation.latitude, state.userLocation.longitude, nearestPt.latitude, nearestPt.longitude) : 0;
+              const toPolyline = nearestPt ? haversineMeters(originLocation.latitude, originLocation.longitude, nearestPt.latitude, nearestPt.longitude) : 0;
               const alongRoute = sumPolylineDistanceFrom(coordinates, Math.max(0, nearestIdx));
               initialRemaining = Math.round(toPolyline + alongRoute);
             } else if (hasLocs) {
-              initialRemaining = calculateDistance(state.userLocation.latitude, state.userLocation.longitude, state.coords.latitude, state.coords.longitude);
+              initialRemaining = calculateDistance(originLocation.latitude, originLocation.longitude, state.coords.latitude, state.coords.longitude);
             }
             let initialEta = null;
             if (initialRemaining != null && initialRemaining > 0) {
@@ -535,7 +562,7 @@ export default function DirectionsScreen({ route }) {
         }
       } else {
         setState(prev => ({ ...prev, routingSource: 'OpenRouteService', routingStatus: 'Fetching route', routingError: null }));
-        const resp = await fetch(`https://api.openrouteservice.org/v2/directions/foot-walking?api_key=${ORS_KEY}&start=${state.userLocation.longitude},${state.userLocation.latitude}&end=${state.coords.longitude},${state.coords.latitude}`);
+        const resp = await fetch(`https://api.openrouteservice.org/v2/directions/foot-walking?api_key=${ORS_KEY}&start=${originLocation.longitude},${originLocation.latitude}&end=${state.coords.longitude},${state.coords.latitude}`);
         const data = await resp.json();
         if (data.features && data.features[0]) {
           const coordinates = data.features[0].geometry.coordinates.map(coord => ({ latitude: coord[1], longitude: coord[0] }));
@@ -543,6 +570,7 @@ export default function DirectionsScreen({ route }) {
           const summary = props.summary || (props.segments && props.segments[0]) || {};
           const totalDistance = typeof summary.distance === 'number' ? summary.distance : null;
           const totalDuration = typeof summary.duration === 'number' ? summary.duration : null;
+          routeCacheRef.current = coordinates;
           setState(prev => ({
             ...prev,
             routingSource: 'OpenRouteService',
@@ -554,16 +582,16 @@ export default function DirectionsScreen({ route }) {
           }));
           try {
             const hasRoute = coordinates && coordinates.length > 1;
-            const hasLocs = state.userLocation && state.coords;
+            const hasLocs = originLocation && state.coords;
             let initialRemaining = null;
             if (hasRoute && hasLocs) {
-              const nearestIdx = findNearestIndexOnRoute(coordinates, state.userLocation.latitude, state.userLocation.longitude);
+              const nearestIdx = findNearestIndexOnRoute(coordinates, originLocation.latitude, originLocation.longitude);
               const nearestPt = nearestIdx >= 0 ? coordinates[nearestIdx] : null;
-              const toPolyline = nearestPt ? haversineMeters(state.userLocation.latitude, state.userLocation.longitude, nearestPt.latitude, nearestPt.longitude) : 0;
+              const toPolyline = nearestPt ? haversineMeters(originLocation.latitude, originLocation.longitude, nearestPt.latitude, nearestPt.longitude) : 0;
               const alongRoute = sumPolylineDistanceFrom(coordinates, Math.max(0, nearestIdx));
               initialRemaining = Math.round(toPolyline + alongRoute);
             } else if (hasLocs) {
-              initialRemaining = calculateDistance(state.userLocation.latitude, state.userLocation.longitude, state.coords.latitude, state.coords.longitude);
+              initialRemaining = calculateDistance(originLocation.latitude, originLocation.longitude, state.coords.latitude, state.coords.longitude);
             }
             let initialEta = null;
             if (initialRemaining != null && initialRemaining > 0) {
@@ -589,6 +617,9 @@ export default function DirectionsScreen({ route }) {
       Alert.alert('Routing Error', 'Unable to fetch route. Please try again.');
       setState(prev => ({ ...prev, routingError: error.message, routingStatus: 'Routing failed' }));
     }
+    finally {
+      setIsFetchingRoute(false);
+    }
   }, [destination, state.userLocation, state.coords, state.travelMode]);
 
   const startNavigation = useCallback(async () => {
@@ -597,7 +628,8 @@ export default function DirectionsScreen({ route }) {
       return;
     }
 
-    if (!state.userLocation) {
+    let current = state.userLocation;
+    if (!current) {
       try {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
@@ -605,7 +637,8 @@ export default function DirectionsScreen({ route }) {
           return;
         }
         const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced, timeout: 7000 });
-        setState(prev => ({ ...prev, userLocation: loc.coords, accuracy: loc.coords.accuracy }));
+        current = loc.coords;
+        setState(prev => ({ ...prev, userLocation: current, accuracy: current.accuracy }));
       } catch (e) {
         Alert.alert('Error', 'Current location not available. Please wait for GPS to initialize.');
         return;
@@ -615,12 +648,12 @@ export default function DirectionsScreen({ route }) {
     try {
       // Immediate response
       setState(prev => ({ ...prev, isNavigating: true, destinationLock: false }));
-      getRoute();
+      getRoute(current);
 
       // Check if we've arrived immediately
       const distance = calculateDistance(
-        state.userLocation.latitude,
-        state.userLocation.longitude,
+        current.latitude,
+        current.longitude,
         state.coords.latitude,
         state.coords.longitude
       );
@@ -688,10 +721,10 @@ export default function DirectionsScreen({ route }) {
 
   // Refetch route when travel mode changes to ensure mode-appropriate geometry
   useEffect(() => {
-    if (state.isNavigating && state.userLocation && state.coords) {
+    if (state.isNavigating && state.coords) {
       getRoute();
     }
-  }, [state.travelMode, state.isNavigating, state.userLocation, state.coords, getRoute]);
+  }, [state.travelMode, state.coords]);
 
   // Optimized render methods
   // Removed GPS accuracy color helper; panel no longer displays accuracy
@@ -722,6 +755,7 @@ export default function DirectionsScreen({ route }) {
           showsUserLocation={false}
           followsUserLocation={false}
           showsMyLocationButton={true}
+          showsCompass={true}
           minZoomLevel={14}
           maxZoomLevel={20}
           mapType={mapViewType}
@@ -787,10 +821,10 @@ export default function DirectionsScreen({ route }) {
             </>
           )}
 
-          {state.routeCoordinates.length > 1 && (
+          {(routeCacheRef.current && routeCacheRef.current.length > 1) && (
             <>
               <Polyline
-                coordinates={state.routeCoordinates}
+                coordinates={routeCacheRef.current}
                 strokeColor="#FF0000"
                 strokeWidth={4}
               />
