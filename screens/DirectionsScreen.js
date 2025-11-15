@@ -323,9 +323,9 @@ export default function DirectionsScreen({ route }) {
 
         watcher = await Location.watchPositionAsync(
           {
-            accuracy: Location.Accuracy.Balanced,
-            timeInterval: 5000,
-            distanceInterval: 15,
+            accuracy: Location.Accuracy.High,
+            timeInterval: 2000,
+            distanceInterval: 5,
           },
           (newLocation) => {
             if (!isMounted) return;
