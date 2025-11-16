@@ -673,6 +673,7 @@ export default function DirectionsScreen({ route }) {
         clearTimeout(apiTimeout.current);
         apiTimeout.current = null;
       }
+      routeCacheRef.current = [];
       setState(prev => ({
         ...prev,
         isNavigating: false,
@@ -820,7 +821,7 @@ export default function DirectionsScreen({ route }) {
             </>
           )}
 
-          {(routeCacheRef.current && routeCacheRef.current.length > 1) && (
+          {(state.isNavigating && routeCacheRef.current && routeCacheRef.current.length > 1) && (
             <>
               <Polyline
                 coordinates={routeCacheRef.current}
