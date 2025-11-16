@@ -430,6 +430,23 @@ export default function DirectionsScreen({ route }) {
                 }
                 next.etaSeconds = etaSec;
 
+                const ARRIVAL_THRESHOLD_METERS = 20;
+                if (
+                  prev.isNavigating &&
+                  typeof remainingMeters === 'number' &&
+                  remainingMeters <= ARRIVAL_THRESHOLD_METERS &&
+                  hasGoodAccuracy
+                ) {
+                  next.isNavigating = false;
+                  next.routeCoordinates = [];
+                  next.etaSeconds = null;
+                  Alert.alert(
+                    '🎉 Destination Reached!',
+                    `You have arrived at ${destination.name}`,
+                    [{ text: 'OK' }]
+                  );
+                }
+
                 // Update map region when follow-user is enabled and auto-zoom is on
                 if (prev.isFollowingUser && !prev.destinationLock && autoZoom && isWalking && hasGoodAccuracy) {
                   next.region = {
@@ -657,7 +674,7 @@ export default function DirectionsScreen({ route }) {
         state.coords.longitude
       );
       
-      if (distance <= 10) {
+      if (distance <= 20) {
         Alert.alert('🎉 Destination Reached!', `You're already at ${destination.name}`);
         setState(prev => ({ ...prev, isNavigating: false }));
       }
