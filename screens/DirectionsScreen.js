@@ -64,6 +64,8 @@ export default function DirectionsScreen({ route }) {
     routeTotalDuration: null,
     etaSeconds: null,
     destinationLock: true,
+    heading: 0,
+    isCompassMode: false,
     region: destCoords
       ? { latitude: destCoords.latitude, longitude: destCoords.longitude, latitudeDelta: 0.002, longitudeDelta: 0.002 }
       : null,
@@ -183,6 +185,16 @@ export default function DirectionsScreen({ route }) {
     return bestIdx;
   }, [haversineMeters]);
 
+  const bearingDegrees = useCallback((lat1, lon1, lat2, lon2) => {
+    const toRad = (deg) => deg * Math.PI / 180;
+    const toDeg = (rad) => rad * 180 / Math.PI;
+    const y = Math.sin(toRad(lon2 - lon1)) * Math.cos(toRad(lat2));
+    const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+              Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lon2 - lon1));
+    const brng = toDeg(Math.atan2(y, x));
+    return (brng + 360) % 360;
+  }, []);
+
   const sumPolylineDistanceFrom = useCallback((routePts, startIdx) => {
     if (!routePts || routePts.length <= 1 || startIdx < 0) return 0;
     let sum = 0;
@@ -293,6 +305,7 @@ export default function DirectionsScreen({ route }) {
   // Location handling with optimized updates and proper cleanup
   useEffect(() => {
     let watcher;
+    let headingSub;
     let isMounted = true;
     
     const startWatching = async () => {
@@ -327,6 +340,19 @@ export default function DirectionsScreen({ route }) {
               }
             : prev.region,
         }));
+
+        // Start heading sensor; fallback to movement-derived heading
+        try {
+          headingSub = await Location.watchHeadingAsync((h) => {
+            if (!isMounted) return;
+            const deg = typeof h.trueHeading === 'number' && !isNaN(h.trueHeading)
+              ? h.trueHeading
+              : (typeof h.magHeading === 'number' ? h.magHeading : null);
+            if (deg != null && typeof deg === 'number' && isFinite(deg)) {
+              setState(prev => ({ ...prev, heading: Math.round(deg) }));
+            }
+          });
+        } catch {}
 
         watcher = await Location.watchPositionAsync(
           {
@@ -402,6 +428,14 @@ export default function DirectionsScreen({ route }) {
                   speed: Math.round(speedAvgRef.current),
                   distance: remainingMeters,
                 };
+
+                // Update heading from movement if sensor unavailable
+                if (lastLocRef.current && lastLocRef.current.lat != null && lastLocRef.current.lon != null) {
+                  const brng = bearingDegrees(lastLocRef.current.lat, lastLocRef.current.lon, coords.latitude, coords.longitude);
+                  if (!isNaN(brng)) {
+                    next.heading = Math.round(brng);
+                  }
+                }
 
                 const isWalking = (!isStationary && movementDistance > Math.max(jitter, 20)) || (speedAvgRef.current >= 1.0);
                 const hasGoodAccuracy = coords.accuracy && coords.accuracy <= 20;
@@ -490,8 +524,27 @@ export default function DirectionsScreen({ route }) {
           console.error('Error removing location watcher:', error);
         }
       }
+      if (headingSub && headingSub.remove) {
+        try {
+          headingSub.remove();
+        } catch {}
+      }
     };
   }, [calculateDistance]);
+
+  useEffect(() => {
+    if (!state.isCompassMode) return;
+    const center = state.stableUserLocation || state.userLocation;
+    if (!center || !mapRef.current) return;
+    try {
+      isProgrammaticRegionChange.current = true;
+      lastProgrammaticRegionChangeAt.current = Date.now();
+      mapRef.current.animateCamera({
+        center: { latitude: center.latitude, longitude: center.longitude },
+        heading: state.heading,
+      }, { duration: 250 });
+    } catch (e) {}
+  }, [state.isCompassMode, state.heading, state.stableUserLocation, state.userLocation]);
 
   // Navigation functions with improved error handling
   const getRoute = useCallback(async (originLoc) => {
@@ -765,18 +818,19 @@ export default function DirectionsScreen({ route }) {
 
       {Platform.OS !== 'web' ? (
         <>
-        <MapView
-          ref={mapRef}
-          style={{ flex: 1 }}
-          region={state.region}
-          showsUserLocation={false}
-          followsUserLocation={false}
-          showsMyLocationButton={true}
-          showsCompass={true}
-          minZoomLevel={14}
-          maxZoomLevel={20}
-          mapType={mapViewType}
-          onRegionChangeComplete={(region) => {
+          <MapView
+            ref={mapRef}
+            style={{ flex: 1 }}
+            region={state.region}
+            showsUserLocation={false}
+            followsUserLocation={false}
+            showsMyLocationButton={true}
+            showsCompass={true}
+            rotateEnabled={true}
+            minZoomLevel={14}
+            maxZoomLevel={20}
+            mapType={mapViewType}
+            onRegionChangeComplete={(region) => {
             setState(prev => {
               // Ignore events shortly after programmatic changes
               if (isProgrammaticRegionChange.current || (Date.now() - lastProgrammaticRegionChangeAt.current) < 200) {
@@ -825,8 +879,35 @@ export default function DirectionsScreen({ route }) {
                 coordinate={{ latitude: (state.stableUserLocation || state.userLocation).latitude, longitude: (state.stableUserLocation || state.userLocation).longitude }}
                 anchor={{ x: 0.5, y: 0.5 }}
               >
-                <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(39,110,241,0.25)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(39,110,241,0.6)' }}>
-                  <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: '#276EF1' }} />
+                <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+                  <View style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: 13,
+                    backgroundColor: 'rgba(39,110,241,0.25)',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderWidth: 1,
+                    borderColor: 'rgba(39,110,241,0.6)'
+                  }}>
+                    <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: '#276EF1' }} />
+                  </View>
+                  <View style={{
+                    position: 'absolute',
+                    top: -8,
+                    transform: [{ rotate: `${state.heading}deg` }],
+                  }}>
+                    <View style={{
+                      width: 0,
+                      height: 0,
+                      borderLeftWidth: 5,
+                      borderRightWidth: 5,
+                      borderBottomWidth: 10,
+                      borderLeftColor: 'transparent',
+                      borderRightColor: 'transparent',
+                      borderBottomColor: '#276EF1',
+                    }} />
+                  </View>
                 </View>
               </Marker>
               <Circle
@@ -872,6 +953,21 @@ export default function DirectionsScreen({ route }) {
           >
             <Ionicons name="locate" size={18} color="#333" />
             <Text style={{ marginLeft: 8, color: '#333' }}>Follow</Text>
+          </TouchableOpacity>
+        )}
+
+        {(state.stableUserLocation || state.userLocation) && (
+          <TouchableOpacity
+            style={{ position: 'absolute', bottom: 20, right: 120, backgroundColor: state.isCompassMode ? '#276EF1' : '#fff', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 4, elevation: 3, flexDirection: 'row', alignItems: 'center', zIndex: 2000 }}
+            onPress={() => {
+              isProgrammaticRegionChange.current = true;
+              lastProgrammaticRegionChangeAt.current = Date.now();
+              setState(prev => ({ ...prev, isCompassMode: !prev.isCompassMode, isFollowingUser: true, destinationLock: false }));
+            }}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="compass" size={18} color={state.isCompassMode ? '#fff' : '#333'} />
+            <Text style={{ marginLeft: 8, color: state.isCompassMode ? '#fff' : '#333' }}>{state.isCompassMode ? 'Compass On' : 'Compass'}</Text>
           </TouchableOpacity>
         )}
           </>

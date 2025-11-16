@@ -178,6 +178,7 @@ export default function HomeScreen() {
     longitudeDelta: 0.001,
   });
   const [userLocation, setUserLocation] = useState(null);
+  const userLocationRef = useRef(null);
   const [stableUserLocation, setStableUserLocation] = useState(null);
   const [isFollowingUser, setIsFollowingUser] = useState(false);
   const [routeCoordinates, setRouteCoordinates] = useState([]);
@@ -275,6 +276,7 @@ export default function HomeScreen() {
         const smoothedAccuracy = Math.max(accuracy, Math.sqrt(kfLat.current.P[0][0]) * degToMeters);
         const smoothedLocationData = { latitude: smoothedLat, longitude: smoothedLon, altitude: smoothedAlt, accuracy: smoothedAccuracy, timestamp };
         setUserLocation(smoothedLocationData);
+        userLocationRef.current = smoothedLocationData;
         setStableUserLocation(smoothedLocationData);
         setLocationAccuracy(smoothedAccuracy);
         setLastStableTime(Date.now());
@@ -294,12 +296,12 @@ export default function HomeScreen() {
             prevTimestampRef.current = newTimestamp;
             const newLocationData = { latitude: newLat, longitude: newLng, altitude: newAlt || 0, accuracy: rawAccuracy, timestamp: newTimestamp };
 
-            if (userLocation) {
+            if (userLocationRef.current) {
               const movementDistance = calculateDistance(
-                newLat, newLng, userLocation.latitude, userLocation.longitude
+                newLat, newLng, userLocationRef.current.latitude, userLocationRef.current.longitude
               );
               const isStationary = !speed || speed < 0.5;
-              const jitter = Math.min(Math.max(rawAccuracy * 1.5 || 30, 20), 50);  // More conservative: 1.5x accuracy, min 20m, max 50m
+              const jitter = Math.min(Math.max(rawAccuracy * 1.5 || 30, 20), 50);
 
               // Enhanced: If stationary, only update after timeout + small movement
               if (isStationary) {
@@ -339,6 +341,7 @@ export default function HomeScreen() {
 
             // Update location (now filtered and smoothed)
             setUserLocation(smoothedLocationData);
+            userLocationRef.current = smoothedLocationData;
             setLocationAccuracy(smoothedAccuracy);
 
             // Update stable time on any accepted update
@@ -352,7 +355,7 @@ export default function HomeScreen() {
 
             const jitter = Math.min(Math.max(rawAccuracy * 1.5 || 30, 20), 50);  // Reuse for speed calc
             // Enhanced speed: Include vertical component from KF
-            const horizontalSpeedKmh = (speed && speed >= 0.5 && smoothedAccuracy <= 20 && userLocation && calculateDistance(smoothedLat, smoothedLon, userLocation.latitude, userLocation.longitude) >= jitter)
+            const horizontalSpeedKmh = (speed && speed >= 0.5 && smoothedAccuracy <= 20 && userLocationRef.current && calculateDistance(smoothedLat, smoothedLon, userLocationRef.current.latitude, userLocationRef.current.longitude) >= jitter)
               ? Math.round(speed * 3.6)
               : Math.sqrt(
                   (kfLat.current.getVelocity() * degToMeters / 3.6) ** 2 +
@@ -362,8 +365,8 @@ export default function HomeScreen() {
             const currentKmh = Math.sqrt(horizontalSpeedKmh ** 2 + verticalSpeedKmh ** 2);
             setCurrentSpeed(currentKmh);
             if (isFollowingUser && autoZoom) {
-              const movementDistance = userLocation ? calculateDistance(
-                smoothedLat, smoothedLon, userLocation.latitude, userLocation.longitude
+              const movementDistance = userLocationRef.current ? calculateDistance(
+                smoothedLat, smoothedLon, userLocationRef.current.latitude, userLocationRef.current.longitude
               ) : 10;
              
               const jitter = Math.min(Math.max(rawAccuracy * 1.5 || 30, 20), 50);  // Match above
