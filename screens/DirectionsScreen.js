@@ -716,7 +716,7 @@ export default function DirectionsScreen({ route }) {
 
     try {
       // Immediate response
-      setState(prev => ({ ...prev, isNavigating: true, destinationLock: false }));
+      setState(prev => ({ ...prev, isNavigating: true, destinationLock: false, isFollowingUser: true, isCompassMode: true }));
       getRoute(current);
 
       // Check if we've arrived immediately
@@ -931,45 +931,7 @@ export default function DirectionsScreen({ route }) {
           )}
 
         </MapView>
-        {/* Follow toggle overlay (outside MapView to avoid native insertion errors) */}
-        {!state.isFollowingUser && (state.stableUserLocation || state.userLocation) && (
-          <TouchableOpacity
-            style={{ position: 'absolute', bottom: 20, right: 20, backgroundColor: '#fff', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 4, elevation: 3, flexDirection: 'row', alignItems: 'center', zIndex: 2000 }}
-            onPress={() => {
-              // Mark programmatic change before updating region
-              isProgrammaticRegionChange.current = true;
-              lastProgrammaticRegionChangeAt.current = Date.now();
-              setState(prev => ({
-                ...prev,
-                isFollowingUser: true,
-                destinationLock: false,
-                region: {
-                  ...prev.region,
-                  latitude: (prev.stableUserLocation?.latitude) || (prev.userLocation?.latitude) || prev.region.latitude,
-                  longitude: (prev.stableUserLocation?.longitude) || (prev.userLocation?.longitude) || prev.region.longitude,
-                }
-              }));
-            }}
-          >
-            <Ionicons name="locate" size={18} color="#333" />
-            <Text style={{ marginLeft: 8, color: '#333' }}>Follow</Text>
-          </TouchableOpacity>
-        )}
-
-        {(state.stableUserLocation || state.userLocation) && (
-          <TouchableOpacity
-            style={{ position: 'absolute', bottom: 20, right: 120, backgroundColor: state.isCompassMode ? '#276EF1' : '#fff', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 4, elevation: 3, flexDirection: 'row', alignItems: 'center', zIndex: 2000 }}
-            onPress={() => {
-              isProgrammaticRegionChange.current = true;
-              lastProgrammaticRegionChangeAt.current = Date.now();
-              setState(prev => ({ ...prev, isCompassMode: !prev.isCompassMode, isFollowingUser: true, destinationLock: false }));
-            }}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="compass" size={18} color={state.isCompassMode ? '#fff' : '#333'} />
-            <Text style={{ marginLeft: 8, color: state.isCompassMode ? '#fff' : '#333' }}>{state.isCompassMode ? 'Compass On' : 'Compass'}</Text>
-          </TouchableOpacity>
-        )}
+        
           </>
       ) : (
         <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#f0f0f0' }}>
@@ -1046,10 +1008,6 @@ export default function DirectionsScreen({ route }) {
                 <Text style={styles.statValue}>
                   {state.distance ? `${state.distance}m` : 'Calculating...'}
                 </Text>
-              </View>
-              <View style={styles.statItem}>
-                <Text style={styles.statLabel}>Speed</Text>
-                <Text style={styles.statValue}>{state.speed} km/h</Text>
               </View>
               <View style={styles.statItem}>
                 <Text style={styles.statLabel}>{state.travelMode === 'drive' ? 'Drive ETA' : 'Walk ETA'}</Text>
