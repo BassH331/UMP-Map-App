@@ -80,18 +80,97 @@ const getCategoryMeta = (venue) => {
   return { ...CATEGORY_STYLES.default, label: prettyLabel };
 };
 
+class KalmanFilter {
+  constructor(initialPos = 0, processNoise = 1e-8, measurementNoise = 1e-7) {
+    this.x = [initialPos, 0]; // [pos, vel]
+    this.P = [[1e-6, 0], [0, 1e-6]]; // covariance
+    this.Q = [[processNoise / 2, 0], [0, processNoise]]; // process noise
+    this.R = measurementNoise; // measurement noise (scalar)
+    this.H = [1, 0]; // observation model
+  }
+
+  predict(dt) {
+    // State transition matrix F
+    const F = [[1, dt], [0, 1]];
+    // Predict state: x = F * x
+    const newX0 = this.x[0] + this.x[1] * dt;
+    const newX1 = this.x[1];
+    this.x = [newX0, newX1];
+
+    // Predict covariance: P = F * P * F^T + Q
+    const Ft = [[1, 0], [dt, 1]];
+    const P00 = F[0][0] * (this.P[0][0] * F[0][0] + this.P[0][1] * F[1][0]) + F[0][1] * (this.P[1][0] * F[0][0] + this.P[1][1] * F[1][0]) + this.Q[0][0];
+    const P01 = F[0][0] * (this.P[0][0] * Ft[0][1] + this.P[0][1] * Ft[1][1]) + F[0][1] * (this.P[1][0] * Ft[0][1] + this.P[1][1] * Ft[1][1]) + this.Q[0][1];
+    const P10 = P01; // symmetric
+    const P11 = F[1][0] * (this.P[0][0] * Ft[0][1] + this.P[0][1] * Ft[1][1]) + F[1][1] * (this.P[1][0] * Ft[0][1] + this.P[1][1] * Ft[1][1]) + this.Q[1][1];
+    this.P = [[P00, P01], [P10, P11]];
+  }
+
+  update(z, dt = 0.1) {
+    this.predict(dt);
+
+    // Innovation y = z - H * x
+    const Hx = this.H[0] * this.x[0] + this.H[1] * this.x[1];
+    const y = z - Hx;
+
+    // Innovation covariance S = H * P * H^T + R
+    const S = this.P[0][0] * this.H[0]**2 + 2 * this.P[0][1] * this.H[0] * this.H[1] + this.P[1][1] * this.H[1]**2 + this.R;
+
+    // Kalman gain K = P * H^T / S
+    const K0 = (this.P[0][0] * this.H[0] + this.P[1][0] * this.H[1]) / S;
+    const K1 = (this.P[0][1] * this.H[0] + this.P[1][1] * this.H[1]) / S;
+    const K = [K0, K1];
+
+    // Update state: x = x + K * y
+    this.x[0] += K[0] * y;
+    this.x[1] += K[1] * y;
+
+    // Update covariance: P = (I - K * H) * P
+    const KH0 = K[0] * this.H[0];
+    const KH1 = K[0] * this.H[1];
+    const IKH00 = 1 - KH0;
+    const IKH01 = -KH1;
+    const IKH10 = 0;
+    const IKH11 = 1;
+
+    const newP00 = IKH00 * this.P[0][0] + IKH01 * this.P[1][0];
+    const newP01 = IKH00 * this.P[0][1] + IKH01 * this.P[1][1];
+    const newP10 = IKH10 * this.P[0][0] + IKH11 * this.P[1][0];
+    const newP11 = IKH10 * this.P[0][1] + IKH11 * this.P[1][1];
+    this.P = [[newP00, newP01], [newP10, newP11]];
+  }
+
+  getPosition() {
+    return this.x[0];
+  }
+
+  getVelocity() {
+    return this.x[1];
+  }
+
+  getUncertainty() {
+    return Math.sqrt(this.P[0][0]);
+  }
+}
+
+const averageLocation = (positions) => {
+  if (positions.length === 0) return null;
+  const avgLat = positions.reduce((sum, pos) => sum + pos.latitude, 0) / positions.length;
+  const avgLng = positions.reduce((sum, pos) => sum + pos.longitude, 0) / positions.length;
+  const avgAlt = positions.reduce((sum, pos) => sum + (pos.altitude || 0), 0) / positions.length;
+  return { latitude: avgLat, longitude: avgLng, altitude: avgAlt, accuracy: positions[0]?.accuracy || null };
+};
+
 export default function HomeScreen() {
   const { searchQuery, setSearchQuery } = useSearch();
   const navigation = useNavigation();
   const route = useRoute();
   const { autoZoom, mapViewType, showBuildingNames } = useSettings();
-
   // Map rotation states
   const [mapHeading, setMapHeading] = useState(0);
   const [isHeadingUp, setIsHeadingUp] = useState(true);
   const [userHeading, setUserHeading] = useState(null);
   const mapRef = useRef(null);
-
   const [region, setRegion] = useState({
     latitude: -25.43652,
     longitude: 30.9818,
@@ -120,7 +199,13 @@ export default function HomeScreen() {
   const [travelMode, setTravelMode] = useState('walk');
   const [etaSeconds, setEtaSeconds] = useState(null);
   const [hasArrived, setHasArrived] = useState(false);
-
+  const [lastStableTime, setLastStableTime] = useState(Date.now());  // New: Timestamp of last confirmed stable position
+  const [recentPositions, setRecentPositions] = useState([]);  // New: Queue of last 3 positions for averaging
+  const STATIONARY_TIMEOUT_MS = 5000;  // New: Require 5s of stability before trusting a new position
+  const kfLat = useRef(null);
+  const kfLon = useRef(null);
+  const kfAlt = useRef(null);  // New: For 3D - altitude filter
+  const prevTimestampRef = useRef(null);
   const isProgrammaticRegionChange = useRef(false);
   const lastProgrammaticRegionChangeAt = useRef(0);
   const accuracyWarnAt = useRef(0);
@@ -135,7 +220,6 @@ export default function HomeScreen() {
     );
   };
   const [fetchError, setFetchError] = useState(null);
-
   // Load venues from API
   useEffect(() => {
     const loadVenues = async () => {
@@ -151,20 +235,18 @@ export default function HomeScreen() {
     };
     loadVenues();
   }, []);
-
   // Handle navigation from Education screen
   useEffect(() => {
     if (route.params?.startNavigation && route.params?.selectedVenue) {
       const venue = route.params.selectedVenue;
       startNavigation(venue);
-      
+     
       navigation.setParams({
         startNavigation: null,
         selectedVenue: null
       });
     }
   }, [route.params]);
-
   // Request location permission and start tracking
   useEffect(() => {
     (async () => {
@@ -173,82 +255,143 @@ export default function HomeScreen() {
         Alert.alert('Permission Denied', 'Location access was denied. Enable it in settings.');
         return;
       }
-
       try {
         let location = await Location.getCurrentPositionAsync({
           accuracy: Location.Accuracy.Balanced,
           timeout: 10000,
         });
-
-        const { latitude, longitude, accuracy } = location.coords;
-        const locationData = { latitude, longitude, accuracy };
-        setUserLocation(locationData);
-        setStableUserLocation(locationData);
-        setLocationAccuracy(accuracy);
+        const { latitude, longitude, altitude, accuracy, timestamp } = location.coords;
+        const locationData = { latitude, longitude, altitude: altitude || 0, accuracy, timestamp };
+        // Initialize Kalman filters for 3D
+        const degToMeters = 111000; // approx meters per degree
+        const initialR = (accuracy / degToMeters) ** 2;
+        kfLat.current = new KalmanFilter(latitude, 1e-8, initialR);
+        kfLon.current = new KalmanFilter(longitude, 1e-8, initialR);
+        kfAlt.current = new KalmanFilter(altitude || 0, 1e-8, initialR * 10); // Altitude noise typically higher
+        prevTimestampRef.current = timestamp;
+        const smoothedLat = kfLat.current.getPosition();
+        const smoothedLon = kfLon.current.getPosition();
+        const smoothedAlt = kfAlt.current.getPosition();
+        const smoothedAccuracy = Math.max(accuracy, Math.sqrt(kfLat.current.P[0][0]) * degToMeters);
+        const smoothedLocationData = { latitude: smoothedLat, longitude: smoothedLon, altitude: smoothedAlt, accuracy: smoothedAccuracy, timestamp };
+        setUserLocation(smoothedLocationData);
+        setStableUserLocation(smoothedLocationData);
+        setLocationAccuracy(smoothedAccuracy);
+        setLastStableTime(Date.now());
+        setRecentPositions([smoothedLocationData]);
         isProgrammaticRegionChange.current = true;
         lastProgrammaticRegionChangeAt.current = Date.now();
-        setRegion({ latitude, longitude, latitudeDelta: 0.002, longitudeDelta: 0.002 });
-
+        setRegion({ latitude: smoothedLat, longitude: smoothedLon, latitudeDelta: 0.002, longitudeDelta: 0.002 });
         const watcher = await Location.watchPositionAsync(
           {
             accuracy: Location.Accuracy.High,
             timeInterval: 2000,
-            distanceInterval: 5,
+            distanceInterval: 10,  // Increased from 5 to ignore <10m jitters
           },
           (newLocation) => {
-            const { latitude: newLat, longitude: newLng, speed, accuracy } = newLocation.coords;
-            const newLocationData = { latitude: newLat, longitude: newLng, accuracy };
-            
+            const { latitude: newLat, longitude: newLng, altitude: newAlt, speed, accuracy: rawAccuracy, timestamp: newTimestamp } = newLocation.coords;
+            const dt = prevTimestampRef.current ? (newTimestamp - prevTimestampRef.current) / 1000 : 0.1;
+            prevTimestampRef.current = newTimestamp;
+            const newLocationData = { latitude: newLat, longitude: newLng, altitude: newAlt || 0, accuracy: rawAccuracy, timestamp: newTimestamp };
+
             if (userLocation) {
               const movementDistance = calculateDistance(
                 newLat, newLng, userLocation.latitude, userLocation.longitude
               );
               const isStationary = !speed || speed < 0.5;
-              const jitter = Math.max(typeof accuracy === 'number' ? accuracy : 25, 20);
-              if (isStationary && movementDistance < jitter) {
-                return;
+              const jitter = Math.min(Math.max(rawAccuracy * 1.5 || 30, 20), 50);  // More conservative: 1.5x accuracy, min 20m, max 50m
+
+              // Enhanced: If stationary, only update after timeout + small movement
+              if (isStationary) {
+                const timeSinceStable = Date.now() - lastStableTime;
+                if (movementDistance < jitter && timeSinceStable > STATIONARY_TIMEOUT_MS) {
+                  return;  // Confirmed stable, ignore
+                }
+                // If movement > jitter but still low speed, treat as potential noise unless timeout passed
+                if (movementDistance < jitter * 0.5) {  // Even stricter for tiny moves
+                  return;
+                }
+              } else {
+                // Moving: Update freely, but still filter extreme jitter
+                if (movementDistance < jitter * 0.3) {  // 30% of jitter for moving (less strict)
+                  return;
+                }
               }
             }
-            
-            setUserLocation(newLocationData);
-            setLocationAccuracy(accuracy);
-            const jitter = Math.max(typeof accuracy === 'number' ? accuracy : 25, 20);
-            const currentKmh = (speed && speed >= 0.5 && locationAccuracy && locationAccuracy <= 20 && userLocation && calculateDistance(newLat, newLng, userLocation.latitude, userLocation.longitude) >= jitter)
-              ? Math.round(speed * 3.6)
-              : 0;
-            setCurrentSpeed(currentKmh);
 
+            // Update Kalman with raw measurement for 3D
+            const degToMeters = 111000;
+            const currentR = (rawAccuracy / degToMeters) ** 2;
+            kfLat.current.R = currentR;
+            kfLon.current.R = currentR;
+            kfAlt.current.R = currentR * 10; // Higher noise for altitude
+            kfLat.current.update(newLat, dt);
+            kfLon.current.update(newLng, dt);
+            kfAlt.current.update(newAlt || 0, dt);
+
+            // Get smoothed 3D position
+            const smoothedLat = kfLat.current.getPosition();
+            const smoothedLon = kfLon.current.getPosition();
+            const smoothedAlt = kfAlt.current.getPosition();
+            const kfUncertaintyMeters = Math.sqrt(kfLat.current.P[0][0]) * degToMeters;
+            const smoothedAccuracy = Math.max(rawAccuracy, kfUncertaintyMeters);
+            const smoothedLocationData = { latitude: smoothedLat, longitude: smoothedLon, altitude: smoothedAlt, accuracy: smoothedAccuracy, timestamp: newTimestamp };
+
+            // Update location (now filtered and smoothed)
+            setUserLocation(smoothedLocationData);
+            setLocationAccuracy(smoothedAccuracy);
+
+            // Update stable time on any accepted update
+            setLastStableTime(Date.now());
+
+            // Add averaging (optional, on top of KF)
+            setRecentPositions(prev => {
+              const updated = [...prev, smoothedLocationData].slice(-3);  // Keep last 3
+              return updated;
+            });
+
+            const jitter = Math.min(Math.max(rawAccuracy * 1.5 || 30, 20), 50);  // Reuse for speed calc
+            // Enhanced speed: Include vertical component from KF
+            const horizontalSpeedKmh = (speed && speed >= 0.5 && smoothedAccuracy <= 20 && userLocation && calculateDistance(smoothedLat, smoothedLon, userLocation.latitude, userLocation.longitude) >= jitter)
+              ? Math.round(speed * 3.6)
+              : Math.sqrt(
+                  (kfLat.current.getVelocity() * degToMeters / 3.6) ** 2 +
+                  (kfLon.current.getVelocity() * degToMeters * Math.cos(smoothedLat * Math.PI / 180) / 3.6) ** 2
+                );
+            const verticalSpeedKmh = Math.abs(kfAlt.current.getVelocity()) * 3.6; // m/s to km/h
+            const currentKmh = Math.sqrt(horizontalSpeedKmh ** 2 + verticalSpeedKmh ** 2);
+            setCurrentSpeed(currentKmh);
             if (isFollowingUser && autoZoom) {
               const movementDistance = userLocation ? calculateDistance(
-                newLat, newLng, userLocation.latitude, userLocation.longitude
+                smoothedLat, smoothedLon, userLocation.latitude, userLocation.longitude
               ) : 10;
-              
-              const jitter = Math.max(typeof accuracy === 'number' ? accuracy : 25, 20);
-              const isWalking = (speed && speed >= 1.0) || movementDistance >= jitter;
-              const hasGoodAccuracy = accuracy && accuracy <= 20;
+             
+              const jitter = Math.min(Math.max(rawAccuracy * 1.5 || 30, 20), 50);  // Match above
+              const isWalking = (speed && speed >= 1.0) || (movementDistance >= jitter * 0.7);  // Slightly less strict for following
+              const hasGoodAccuracy = rawAccuracy && rawAccuracy <= 20;
               if (!speed || speed < 0.5) {
-                if (movementDistance > jitter && hasGoodAccuracy) {
-                  updateNavigationInfo(newLocationData);
+                if (movementDistance > jitter && hasGoodAccuracy && (Date.now() - lastStableTime > 1000)) {  // New timeout
+                  updateNavigationInfo(smoothedLocationData);
                   isProgrammaticRegionChange.current = true;
                   lastProgrammaticRegionChangeAt.current = Date.now();
                   setRegion(prevRegion => ({
                     ...prevRegion,
-                    latitude: newLat,
-                    longitude: newLng,
+                    latitude: smoothedLat,
+                    longitude: smoothedLon,
                   }));
-                  setStableUserLocation(newLocationData);
+                  setStableUserLocation(averageLocation(recentPositions));  // Use averaged instead of newLocationData
                 }
               } else {
                 if (isWalking && hasGoodAccuracy) {
-                  updateNavigationInfo(newLocationData);
+                  updateNavigationInfo(smoothedLocationData);
                   isProgrammaticRegionChange.current = true;
                   lastProgrammaticRegionChangeAt.current = Date.now();
                   setRegion(prevRegion => ({
                     ...prevRegion,
-                    latitude: newLat,
-                    longitude: newLng,
+                    latitude: smoothedLat,
+                    longitude: smoothedLon,
                   }));
-                  setStableUserLocation(newLocationData);
+                  setStableUserLocation(averageLocation(recentPositions));  // Use averaged
                 }
               }
             }
@@ -260,32 +403,28 @@ export default function HomeScreen() {
         Alert.alert('Location Error', 'Could not get your location.');
       }
     })();
-
     return () => {
       if (locationWatcher && locationWatcher.remove) {
         locationWatcher.remove();
       }
     };
   }, [selectedVenue, isNavigating]);
-
   // Compass/Heading tracking
   useEffect(() => {
     let headingSubscription = null;
-
     const startHeadingUpdates = async () => {
       try {
         const isAvailable = await Location.hasServicesEnabledAsync();
         if (!isAvailable) return;
-
         headingSubscription = await Location.watchHeadingAsync((headingData) => {
           const { trueHeading, magHeading } = headingData;
           const heading = trueHeading >= 0 ? trueHeading : magHeading;
-          
+         
           setUserHeading(heading);
-          
+         
           if (isHeadingUp && isNavigating) {
             setMapHeading(heading);
-            
+           
             if (mapRef.current && mapRef.current.animateCamera) {
               mapRef.current.animateCamera({
                 heading: heading,
@@ -298,16 +437,13 @@ export default function HomeScreen() {
         console.log('Heading tracking error:', error);
       }
     };
-
     startHeadingUpdates();
-
     return () => {
       if (headingSubscription) {
         headingSubscription.remove();
       }
     };
   }, [isHeadingUp, isNavigating]);
-
   useEffect(() => {
     if (searchQuery.trim() === '') {
       setSearchResults([]);
@@ -318,13 +454,11 @@ export default function HomeScreen() {
     setSearchResults(filtered);
     setShowSearchResults(true);
   }, [searchQuery, venues]);
-
   const clearSearch = () => {
     setSearchQuery('');
     setSearchResults([]);
     setShowSearchResults(false);
   };
-
   const decodePolyline = (encoded) => {
     if (!encoded || typeof encoded !== 'string') return [];
     let index = 0;
@@ -356,13 +490,11 @@ export default function HomeScreen() {
     }
     return path;
   };
-
   const getRoute = async (destination) => {
     if (!userLocation) {
       Alert.alert('Error', 'User location not available');
       return;
     }
-
     try {
       if (typeof locationAccuracy === 'number' && locationAccuracy > 25) {
         setRoutingStatus('Waiting for better GPS accuracy');
@@ -376,7 +508,6 @@ export default function HomeScreen() {
       const origin = `${userLocation.latitude},${userLocation.longitude}`;
       const dest = `${destination.latitude},${destination.longitude}`;
       const GOOGLE_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY || 'AIzaSyBN0jCFJUFC9Y-iBLeMN6evtwztLHLfsHE';
-
       if (travelMode === 'drive') {
         if (!GOOGLE_API_KEY) {
           setRoutingError('Missing Google Maps API key (EXPO_PUBLIC_GOOGLE_MAPS_API_KEY)');
@@ -447,26 +578,23 @@ export default function HomeScreen() {
       Alert.alert('Routing Error', 'Unable to fetch route. Please try again.');
     }
   };
-
   useEffect(() => {
     if (selectedVenue && isNavigating) {
       getRoute(selectedVenue);
     }
   }, [travelMode]);
-
   const calculateDistance = (lat1, lon1, lat2, lon2) => {
     const R = 6371;
     const dLat = (lat2 - lat1) * Math.PI / 180;
     const dLon = (lon2 - lon1) * Math.PI / 180;
-    const a = 
+    const a =
       Math.sin(dLat/2) * Math.sin(dLat/2) +
-      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * 
+      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
       Math.sin(dLon/2) * Math.sin(dLon/2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
     const distance = R * c * 1000;
     return distance;
   };
-
   const handleVenueSelect = (venue) => {
     setShowSearchResults(false);
     navigation.navigate('Directions', {
@@ -478,7 +606,6 @@ export default function HomeScreen() {
       },
     });
   };
-
   const updateNavigationInfo = (currentLocation) => {
     if (!selectedVenue) return;
     let routeRemaining = null;
@@ -515,14 +642,12 @@ export default function HomeScreen() {
     );
     const distance = routeRemaining ?? straightRemaining;
     setDistanceToDestination(distance);
-
     const speedMps = currentSpeed && currentSpeed > 0 ? (currentSpeed / 3.6) : 0;
     const WALK_MPS = 1.389;
     const CAR_MPS = 13.9;
     const walkSpeed = speedMps >= 0.5 ? speedMps : WALK_MPS;
     const driveSpeed = speedMps >= 6 ? speedMps : CAR_MPS;
     const selectedSpeed = travelMode === 'drive' ? driveSpeed : walkSpeed;
-
     let eta;
     if (distance != null && distance > 0) {
       if (routeTotalDistance && routeTotalDuration && routeTotalDistance > 0) {
@@ -539,7 +664,6 @@ export default function HomeScreen() {
       eta = null;
     }
     setEtaSeconds(eta);
-
     const ARRIVAL_THRESHOLD_METERS = 20;
     const hasGoodAccuracy = typeof locationAccuracy === 'number' && locationAccuracy <= 25;
     if (
@@ -561,13 +685,11 @@ export default function HomeScreen() {
       setEtaSeconds(null);
     }
   };
-
   const startNavigation = (venue) => {
     if (!venue?.latitude || !venue?.longitude) {
       Alert.alert("Invalid Location", "This venue doesn't have valid coordinates.");
       return;
     }
-
     setSelectedVenue(venue);
     setIsNavigating(true);
     setHasArrived(false);
@@ -575,7 +697,6 @@ export default function HomeScreen() {
     clearSearch();
     getRoute(venue);
   };
-
   const stopNavigation = () => {
     setIsNavigating(false);
     setSelectedVenue(null);
@@ -587,10 +708,9 @@ export default function HomeScreen() {
     setHasArrived(false);
     Alert.alert('Navigation Stopped', 'You have stopped navigation.');
   };
-
   const toggleMapOrientation = () => {
     setIsHeadingUp(prev => !prev);
-    
+   
     if (isHeadingUp) {
       setMapHeading(0);
       if (mapRef.current && mapRef.current.animateCamera) {
@@ -611,7 +731,6 @@ export default function HomeScreen() {
       }
     }
   };
-
   const handleCategoryPress = (category) => {
     navigation.navigate(category);
     setPanelVisible(true);
@@ -622,14 +741,12 @@ export default function HomeScreen() {
       setSearchResults(filteredVenues);
     }
   };
-
   const getAccuracyColor = () => {
     if (!locationAccuracy) return '#999';
     if (locationAccuracy <= 5) return '#4CAF50';
     if (locationAccuracy <= 15) return '#FFC107';
     return '#FF5722';
   };
-
   const retryLoadVenues = async () => {
     try {
       setFetchError(null);
@@ -640,7 +757,6 @@ export default function HomeScreen() {
       setFetchError(error?.message || 'Failed to fetch venues');
     }
   };
-
   return (
     <View style={styles.container}>
       {Platform.OS !== 'web' ? (
@@ -680,7 +796,6 @@ export default function HomeScreen() {
           {(searchResults.length > 0 ? searchResults : venues).map((venue, index) => {
             const lat = venue?.latitude;
             const lng = venue?.longitude;
-
             if (
               typeof lat !== 'number' ||
               typeof lng !== 'number' ||
@@ -689,14 +804,12 @@ export default function HomeScreen() {
             ) {
               return null;
             }
-
             const categoryMeta = getCategoryMeta(venue);
             const isSelected = selectedVenue?.name === venue.name;
             const iconColor = categoryMeta.color;
             const iconSize = isSelected ? 24 : 20;
             const badgeLetter = categoryMeta.label?.[0]?.toUpperCase() || 'B';
             const letterStyle = iconColor === '#FBC02D' ? styles.markerLetterDark : styles.markerLetter;
-
             return (
               <Marker
                 key={venue._id || index}
@@ -716,14 +829,13 @@ export default function HomeScreen() {
                   ]}
                 >
                   <Ionicons name={categoryMeta.icon} size={iconSize} color={iconColor} />
-                  <View style={[styles.markerLetterBadge, { backgroundColor: iconColor }]}> 
+                  <View style={[styles.markerLetterBadge, { backgroundColor: iconColor }]}>
                     <Text style={letterStyle}>{badgeLetter}</Text>
                   </View>
                 </View>
               </Marker>
             );
           })}
-
           {(stableUserLocation || userLocation) && locationAccuracy && (
             <>
               <Marker
@@ -742,7 +854,6 @@ export default function HomeScreen() {
               />
             </>
           )}
-
           {routeCoordinates.length > 1 && (
             <Polyline
               coordinates={routeCoordinates}
@@ -765,7 +876,6 @@ export default function HomeScreen() {
           </Text>
         </View>
       )}
-
       <View style={styles.categoryContainer}>
         <ScrollView
           horizontal
@@ -823,7 +933,6 @@ export default function HomeScreen() {
           </TouchableOpacity>
         </ScrollView>
       </View>
-
       {/* Compass Button */}
       {Platform.OS !== 'web' && (
         <TouchableOpacity
@@ -832,10 +941,10 @@ export default function HomeScreen() {
           activeOpacity={0.7}
         >
           <View style={[styles.compassIcon, { transform: [{ rotate: `${-mapHeading}deg` }] }]}>
-            <Ionicons 
-              name="navigate" 
-              size={24} 
-              color={isHeadingUp ? theme.colors.primary : '#666'} 
+            <Ionicons
+              name="navigate"
+              size={24}
+              color={isHeadingUp ? theme.colors.primary : '#666'}
             />
           </View>
           <Text style={styles.compassText}>
@@ -843,7 +952,6 @@ export default function HomeScreen() {
           </Text>
         </TouchableOpacity>
       )}
-
       {/* Heading Indicator */}
       {isHeadingUp && userHeading !== null && Platform.OS !== 'web' && (
         <View style={styles.headingIndicator}>
@@ -852,7 +960,6 @@ export default function HomeScreen() {
           </Text>
         </View>
       )}
-
       {/* Accuracy Indicator */}
       {locationAccuracy && (
         <View style={[styles.accuracyIndicator, { backgroundColor: getAccuracyColor() }]}>
@@ -861,7 +968,14 @@ export default function HomeScreen() {
           </Text>
         </View>
       )}
-
+      {/* Altitude Indicator */}
+      {(stableUserLocation || userLocation)?.altitude !== undefined && Platform.OS !== 'web' && (
+        <View style={styles.altitudeIndicator}>
+          <Text style={styles.altitudeText}>
+            Alt: {((stableUserLocation || userLocation).altitude || 0).toFixed(1)}m
+          </Text>
+        </View>
+      )}
       {/* Search Results */}
       {showSearchResults && searchResults.length > 0 && (
         <View style={styles.searchResults}>
@@ -893,7 +1007,6 @@ export default function HomeScreen() {
           </ScrollView>
         </View>
       )}
-
       {showSearchResults && searchResults.length === 0 && searchQuery.trim() !== '' && (
         <View style={styles.searchResults}>
           <Text style={styles.noResultsText}>No buildings found matching "{searchQuery}"</Text>
@@ -902,7 +1015,6 @@ export default function HomeScreen() {
           </TouchableOpacity>
         </View>
       )}
-
       {/* Navigation Info Panel */}
       {selectedVenue && isNavigating && (
         <NavigationPanel
@@ -919,7 +1031,6 @@ export default function HomeScreen() {
           liveBadge={true}
         />
       )}
-
       {/* Start Navigation CTA */}
       {selectedVenue && !isNavigating && (
         <TouchableOpacity
@@ -1044,6 +1155,26 @@ const styles = StyleSheet.create({
     zIndex: 999,
   },
   accuracyText: {
+    color: 'white',
+    fontSize: 11,
+    fontWeight: 'bold',
+  },
+  altitudeIndicator: {
+    position: 'absolute',
+    top: 110,
+    right: 20,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 15,
+    backgroundColor: '#4CAF50',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.3,
+    shadowRadius: 2,
+    elevation: 4,
+    zIndex: 999,
+  },
+  altitudeText: {
     color: 'white',
     fontSize: 11,
     fontWeight: 'bold',
