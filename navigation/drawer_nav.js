@@ -20,7 +20,6 @@ import {
 } from '@react-navigation/drawer';
 import { Image } from 'react-native';
 import SettingsScreen from '../screens/SettingsScreen';
-import FavoritesScreen from '../screens/FavoritesScreen'; // Import FavoritesScreen
 import { SearchProvider, useSearch } from '../contexts/SearchContext';
 
 // Function to create the search bar for the header
@@ -137,21 +136,6 @@ function DrawerTabNavigator() {
             <View style={styles.drawerIcons}>
               <Image
                 source={require('../assets/compass.png')}
-                style={{ width: 24, height: 24, tintColor: color }}
-                resizeMode="contain"
-              />
-            </View>
-          ),
-        }}
-      />
-      <Drawer.Screen
-        name="Favorites"
-        component={FavoritesScreen}
-        options={{
-          drawerIcon: ({ focused, color, size }) => (
-            <View style={styles.drawerIcons}>
-              <Image
-                source={require('../assets/favorites.png')}
                 style={{ width: 24, height: 24, tintColor: color }}
                 resizeMode="contain"
               />

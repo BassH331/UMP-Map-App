@@ -25,7 +25,7 @@ export default function EducationScreen() {
         name.includes('new')||
         name.includes('hospitality building')||
         name.includes('multi')
-      );
+      ) && !/\bdining\s+hall\b/i.test(name);
     });
     const normalizeName = (s) => s?.trim().toLowerCase().replace(/\s+/g, ' ');
     const seen = new Set();

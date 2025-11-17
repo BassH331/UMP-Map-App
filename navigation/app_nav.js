@@ -12,7 +12,6 @@ import AdminScreen from '../screens/Explore/AdminScreen';
 import EducationScreen from '../screens/Explore/EducationScreen';
 import DirectionsScreen from '../screens/DirectionsScreen';
 import LibrariesScreen from '../screens/Explore/LibrariesScreen';
-import ParkingBaysScreen from '../screens/Explore/ParkingBaysScreen';
 import ResidenceScreen from '../screens/Explore/ResidenceScreen';
 import ComputerLabsScreen from '../screens/Explore/ComputerLabsScreen';
 import SettingsScreen from '../screens/SettingsScreen';
@@ -42,7 +41,6 @@ function RootStack() {
       <Stack.Screen name="Education" component={EducationScreen} />
       <Stack.Screen name="Directions" component={DirectionsScreen} />
       <Stack.Screen name="Libraries" component={LibrariesScreen} />
-      <Stack.Screen name="ParkingBay" component={ParkingBaysScreen} />
       <Stack.Screen name="Residence" component={ResidenceScreen} />
       <Stack.Screen name="ComputerLabs" component={ComputerLabsScreen} />
     </Stack.Navigator>

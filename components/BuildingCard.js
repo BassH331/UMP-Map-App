@@ -49,16 +49,26 @@ export default function BuildingCard({ item, isExpanded, onToggleExpand, onNavig
           style={styles.image}
         />
 
+
         <View style={styles.cardContent}>
           <Text style={styles.buildingName}>{item.name}</Text>
           <Text style={styles.buildingType}>{item.type || 'Campus Building'}</Text>
-          <Text style={styles.buildingDistance}>{item.distance || '200m away'}</Text>
+          <Text style={styles.buildingDistance}>{typeof item.distance === 'string' ? item.distance : '200m away'}</Text>
 
           {isExpanded && (
             <View style={styles.expandedContent}>
               <Text style={styles.detailText}>{item.description || 'No description available'}</Text>
-              <Text style={styles.detailText}>Open Hours: {item.hours || '8:00 AM - 5:00 PM'}</Text>
-              <Text style={styles.detailText}>Contact: {item.contact || 'Not Available'}</Text>
+              <Text style={styles.detailText}>Open Hours: {typeof item.hours === 'string' ? item.hours : '8:00 AM - 5:00 PM'}</Text>
+              {(() => {
+                const contactText = typeof item?.contact === 'string' 
+                  ? item.contact 
+                  : (item?.contact && typeof item.contact === 'object' 
+                    ? (item.contact.phone || item.contact.email || null) 
+                    : null);
+                return contactText ? (
+                  <Text style={styles.detailText}>Contact: {contactText}</Text>
+                ) : null;
+              })()}
             </View>
           )}
 

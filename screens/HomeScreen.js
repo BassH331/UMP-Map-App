@@ -922,13 +922,6 @@ export default function HomeScreen() {
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.categoryButton}
-            onPress={() => handleCategoryPress('ParkingBay')}
-          >
-            <Ionicons name="car" size={16} color="#fff" style={{ marginRight: 8 }} />
-            <Text style={styles.categoryButtonText}>Parking</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.categoryButton}
             onPress={() => handleCategoryPress('Residence')}
           >
             <Ionicons name="home" size={16} color="#fff" style={{ marginRight: 8 }} />

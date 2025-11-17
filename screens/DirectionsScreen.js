@@ -71,6 +71,7 @@ export default function DirectionsScreen({ route }) {
       : null,
     // Selected travel mode; route geometry remains the same
     travelMode: 'walk',
+    notice: null,
     // Campus options removed
   });
 
@@ -276,11 +277,12 @@ export default function DirectionsScreen({ route }) {
                   longitudeDelta: 0.002,
                 }
               : prev.region, // Keep previous region if coords not found
+            notice: coords ? null : `Coordinates not found for ${destination.name}`,
           }));
         }
 
         if (!coords) {
-          console.warn(`⚠️ Coordinates not found for ${destination.name}`);
+          console.log(`Coordinates not found for ${destination.name}`);
         }
 
       } catch (err) {
@@ -816,6 +818,12 @@ export default function DirectionsScreen({ route }) {
         <Ionicons name="close" size={28} color="#fff" />
       </TouchableOpacity>
 
+      {state.notice && (
+        <View style={styles.notice}>
+          <Text style={styles.noticeText}>{state.notice}</Text>
+        </View>
+      )}
+
       {Platform.OS !== 'web' ? (
         <>
           <MapView
@@ -1057,6 +1065,28 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 3,
     elevation: 5,
+  },
+  notice: {
+    position: 'absolute',
+    top: 90,
+    left: 20,
+    right: 20,
+    backgroundColor: '#FF7043',
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    zIndex: 999,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 2,
+    elevation: 4,
+  },
+  noticeText: {
+    color: 'white',
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   navigateButton: {
     position: 'absolute',
