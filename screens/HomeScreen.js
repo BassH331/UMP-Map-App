@@ -20,6 +20,7 @@ import NavigationPanel from '../components/NavigationPanel';
 import { bestMatches, normalizeName } from '../utils/nameMatch';
 import theme from '../utils/theme';
 import { Ionicons } from '@expo/vector-icons';
+import { routeBetween } from '../utils/osmRouter';
 
 const CATEGORY_STYLES = {
   Food: { color: '#FF7043', label: 'Food', icon: 'fast-food' },
@@ -180,6 +181,8 @@ export default function HomeScreen() {
   const [userLocation, setUserLocation] = useState(null);
   const userLocationRef = useRef(null);
   const [stableUserLocation, setStableUserLocation] = useState(null);
+  const [isLocationLocked, setIsLocationLocked] = useState(false);
+  const [lockedLocation, setLockedLocation] = useState(null);
   const [isFollowingUser, setIsFollowingUser] = useState(false);
   const [routeCoordinates, setRouteCoordinates] = useState([]);
   const [selectedVenue, setSelectedVenue] = useState(null);
@@ -425,7 +428,7 @@ export default function HomeScreen() {
          
           setUserHeading(heading);
          
-          if (isHeadingUp && isNavigating) {
+          if (isHeadingUp && isNavigating && !isLocationLocked) {
             setMapHeading(heading);
            
             if (mapRef.current && mapRef.current.animateCamera) {
@@ -575,6 +578,40 @@ export default function HomeScreen() {
         }
       }
     } catch (error) {
+      try {
+        const offline = await routeBetween(
+          { latitude: userLocation.latitude, longitude: userLocation.longitude },
+          { latitude: destination.latitude, longitude: destination.longitude }
+        );
+        const sumDist = (pts) => {
+          let d = 0;
+          for (let i = 1; i < pts.length; i++) {
+            const a = pts[i-1];
+            const b = pts[i];
+            const R = 6371000;
+            const toRad = (x) => x * Math.PI / 180;
+            const dLat = toRad(b.latitude - a.latitude);
+            const dLon = toRad(b.longitude - a.longitude);
+            const lat1 = toRad(a.latitude);
+            const lat2 = toRad(b.latitude);
+            const h = Math.sin(dLat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2;
+            d += 2 * R * Math.asin(Math.sqrt(h));
+          }
+          return Math.round(d);
+        };
+        const distanceM = offline && offline.length > 1 ? sumDist(offline) : null;
+        const walkSpeedMps = 1.25;
+        const durationS = distanceM ? Math.round(distanceM / walkSpeedMps) : null;
+        setRoutingSource('Offline OSM');
+        setRoutingStatus(offline && offline.length > 1 ? 'Route received' : 'Routing failed');
+        setRoutingError(null);
+        setRouteCoordinates(offline || []);
+        setRouteTotalDistance(distanceM);
+        setRouteTotalDuration(durationS);
+        return;
+      } catch (offlineErr) {
+        console.error('Offline routing error:', offlineErr);
+      }
       console.error('❌ Routing error:', { message: error.message, stack: error.stack });
       setRoutingError(error.message);
       setRoutingStatus('Routing failed');
@@ -716,7 +753,7 @@ export default function HomeScreen() {
    
     if (isHeadingUp) {
       setMapHeading(0);
-      if (mapRef.current && mapRef.current.animateCamera) {
+      if (!isLocationLocked && mapRef.current && mapRef.current.animateCamera) {
         mapRef.current.animateCamera({
           heading: 0,
           pitch: 0,
@@ -725,7 +762,7 @@ export default function HomeScreen() {
     } else {
       if (userHeading !== null) {
         setMapHeading(userHeading);
-        if (mapRef.current && mapRef.current.animateCamera) {
+        if (!isLocationLocked && mapRef.current && mapRef.current.animateCamera) {
           mapRef.current.animateCamera({
             heading: userHeading,
             pitch: 0,
@@ -776,6 +813,7 @@ export default function HomeScreen() {
           rotateEnabled={true}
           pitchEnabled={false}
           onRegionChangeComplete={(newRegion) => {
+            if (isLocationLocked) return;
             if (isProgrammaticRegionChange.current || (Date.now() - lastProgrammaticRegionChangeAt.current) < 200) {
               isProgrammaticRegionChange.current = false;
               return;
@@ -839,10 +877,10 @@ export default function HomeScreen() {
               </Marker>
             );
           })}
-          {(stableUserLocation || userLocation) && locationAccuracy && (
+          {((lockedLocation || stableUserLocation || userLocation)) && locationAccuracy && (
             <>
               <Marker
-                coordinate={{ latitude: (stableUserLocation || userLocation).latitude, longitude: (stableUserLocation || userLocation).longitude }}
+                coordinate={{ latitude: (lockedLocation || stableUserLocation || userLocation).latitude, longitude: (lockedLocation || stableUserLocation || userLocation).longitude }}
                 anchor={{ x: 0.5, y: 0.5 }}
               >
                 <View style={styles.userMarkerOuter}>
@@ -850,7 +888,7 @@ export default function HomeScreen() {
                 </View>
               </Marker>
               <Circle
-                center={{ latitude: (stableUserLocation || userLocation).latitude, longitude: (stableUserLocation || userLocation).longitude }}
+                center={{ latitude: (lockedLocation || stableUserLocation || userLocation).latitude, longitude: (lockedLocation || stableUserLocation || userLocation).longitude }}
                 radius={getAccuracyRadius(locationAccuracy)}
                 strokeColor="rgba(30,144,255,0.6)"
                 fillColor="rgba(30,144,255,0.2)"
@@ -946,6 +984,42 @@ export default function HomeScreen() {
           <Text style={styles.compassText}>
             {isHeadingUp ? 'Heading' : 'North'}
           </Text>
+        </TouchableOpacity>
+      )}
+      {Platform.OS !== 'web' && (
+        <TouchableOpacity
+          style={styles.lockButton}
+          onPress={() => {
+            setIsLocationLocked(prev => {
+              if (!prev) {
+                const src = stableUserLocation || userLocation;
+                if (src) {
+                  setLockedLocation({ latitude: src.latitude, longitude: src.longitude, altitude: src.altitude });
+                  setIsFollowingUser(false);
+                  if (isHeadingUp) {
+                    setIsHeadingUp(false);
+                    setMapHeading(0);
+                    if (mapRef.current && mapRef.current.animateCamera) {
+                      mapRef.current.animateCamera({ heading: 0, pitch: 0 }, { duration: 300 });
+                    }
+                  }
+                }
+              } else {
+                setLockedLocation(null);
+              }
+              return !prev;
+            });
+          }}
+          activeOpacity={0.7}
+        >
+          <View style={styles.lockIcon}>
+            <Ionicons
+              name={isLocationLocked ? 'lock-closed' : 'lock-open'}
+              size={24}
+              color={isLocationLocked ? theme.colors.primary : '#666'}
+            />
+          </View>
+          <Text style={styles.lockText}>{isLocationLocked ? 'Locked' : 'Unlocked'}</Text>
         </TouchableOpacity>
       )}
       {/* Heading Indicator */}
@@ -1116,6 +1190,33 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   compassText: {
+    fontSize: 9,
+    color: '#666',
+    marginTop: 2,
+    fontWeight: '600',
+  },
+  lockButton: {
+    position: 'absolute',
+    top: 190,
+    right: 20,
+    backgroundColor: 'white',
+    borderRadius: 30,
+    padding: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+    elevation: 5,
+    alignItems: 'center',
+    zIndex: 998,
+  },
+  lockIcon: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lockText: {
     fontSize: 9,
     color: '#666',
     marginTop: 2,

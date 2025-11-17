@@ -1,4 +1,7 @@
 const BASE_URL = 'https://campus-api-cuut.vercel.app';
+import * as FileSystem from 'expo-file-system';
+
+const COORD_CACHE_PATH = `${FileSystem.documentDirectory || ''}cache_coordinates.json`;
 
 export const fetchCoordinateByName = async (name) => {
   // First try exact match
@@ -72,12 +75,27 @@ export const fetchCoordinateByName = async (name) => {
 
 // In coordinates.js
 export const fetchAllCoordinates = async () => {
-  const response = await fetch(`${BASE_URL}/api/coordinates`);
-  if (!response.ok) {
-    throw new Error('Failed to fetch all coordinates');
+  try {
+    const response = await fetch(`${BASE_URL}/api/coordinates`);
+    if (!response.ok) throw new Error('Failed to fetch all coordinates');
+    const data = await response.json();
+    const arr = Array.isArray(data) ? data : [data];
+    try {
+      if (FileSystem.documentDirectory) {
+        await FileSystem.writeAsStringAsync(COORD_CACHE_PATH, JSON.stringify(arr));
+      }
+    } catch {}
+    return arr;
+  } catch (err) {
+    try {
+      if (FileSystem.documentDirectory) {
+        const raw = await FileSystem.readAsStringAsync(COORD_CACHE_PATH);
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [parsed];
+      }
+    } catch {}
+    throw err;
   }
-  const data = await response.json();
-  return Array.isArray(data) ? data : [data]; // wrap single object in an array
 };
 
 

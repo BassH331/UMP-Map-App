@@ -21,6 +21,7 @@ import { getAccuracyRadius } from '../utils/geoVisuals';
 import { useSettings } from '../contexts/SettingsContext';
 // Campus routing removed: enforce OpenRouteService-only
 import theme from '../utils/theme';
+import { routeBetween } from '../utils/osmRouter';
 
 
 export default function DirectionsScreen({ route }) {
@@ -581,7 +582,7 @@ export default function DirectionsScreen({ route }) {
         ...prev,
         isNavigating: true,
       }));
-      const ORS_KEY = process.env.EXPO_PUBLIC_ORS_API_KEY || 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjY3MjZjZDdkY2M3ZjQ1ODViNGM5MzU2YTFlODk2NWM4IiwiaCI6Im11cm11cjY0In0=';
+      const ORS_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6ImIzZWViY2NlODJhNWNkNDkwMGQzMTNhNmU1MDYzYzE2ZjFlNzgyNWRlYmRmNTg0M2IxZDgwNWNlIiwiaCI6Im11cm11cjY0In0=';
       if (state.travelMode === 'drive') {
         setState(prev => ({ ...prev, routingSource: 'OpenRouteService', routingStatus: 'Fetching route', routingError: null }));
         const resp = await fetch(`https://api.openrouteservice.org/v2/directions/driving-car?api_key=${ORS_KEY}&start=${originLocation.longitude},${originLocation.latitude}&end=${state.coords.longitude},${state.coords.latitude}`);
@@ -734,6 +735,48 @@ export default function DirectionsScreen({ route }) {
         setState(prev => ({ ...prev, isNavigating: false }));
       }
     } catch (error) {
+      try {
+        const origin = originLoc || state.userLocation;
+        if (origin && state.coords) {
+          const offline = await routeBetween(
+            { latitude: origin.latitude, longitude: origin.longitude },
+            { latitude: state.coords.latitude, longitude: state.coords.longitude }
+          );
+          const sumDist = (pts) => {
+            let d = 0;
+            for (let i = 1; i < pts.length; i++) {
+              const a = pts[i-1];
+              const b = pts[i];
+              const R = 6371000;
+              const toRad = (x) => x * Math.PI / 180;
+              const dLat = toRad(b.latitude - a.latitude);
+              const dLon = toRad(b.longitude - a.longitude);
+              const lat1 = toRad(a.latitude);
+              const lat2 = toRad(b.latitude);
+              const h = Math.sin(dLat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2;
+              d += 2 * R * Math.asin(Math.sqrt(h));
+            }
+            return Math.round(d);
+          };
+          const distanceM = offline && offline.length > 1 ? sumDist(offline) : null;
+          const walkSpeedMps = 1.25;
+          const durationS = distanceM ? Math.round(distanceM / walkSpeedMps) : null;
+          routeCacheRef.current = offline || [];
+          setState(prev => ({
+            ...prev,
+            routingSource: 'Offline OSM',
+            routingStatus: offline && offline.length > 1 ? 'Route received' : 'Routing failed',
+            routingError: null,
+            routeCoordinates: offline || [],
+            routeTotalDistance: distanceM,
+            routeTotalDuration: durationS,
+            isNavigating: true,
+          }));
+          return;
+        }
+      } catch (offlineErr) {
+        console.error('Offline routing error:', offlineErr);
+      }
       console.error('Navigation start error:', error);
       Alert.alert('Error', 'Failed to start navigation. Please try again.');
     }
