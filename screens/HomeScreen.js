@@ -181,8 +181,6 @@ export default function HomeScreen() {
   const [userLocation, setUserLocation] = useState(null);
   const userLocationRef = useRef(null);
   const [stableUserLocation, setStableUserLocation] = useState(null);
-  const [isLocationLocked, setIsLocationLocked] = useState(false);
-  const [lockedLocation, setLockedLocation] = useState(null);
   const [isFollowingUser, setIsFollowingUser] = useState(false);
   const [routeCoordinates, setRouteCoordinates] = useState([]);
   const [selectedVenue, setSelectedVenue] = useState(null);
@@ -304,21 +302,20 @@ export default function HomeScreen() {
                 newLat, newLng, userLocationRef.current.latitude, userLocationRef.current.longitude
               );
               const isStationary = !speed || speed < 0.5;
-              const jitter = Math.min(Math.max(rawAccuracy * 1.5 || 30, 20), 50);
+              const jitter = Math.max((rawAccuracy || 20) * 2, 30);
 
-              // Enhanced: If stationary, only update after timeout + small movement
+              // Enhanced: Stronger stationary deadband
               if (isStationary) {
                 const timeSinceStable = Date.now() - lastStableTime;
-                if (movementDistance < jitter && timeSinceStable > STATIONARY_TIMEOUT_MS) {
-                  return;  // Confirmed stable, ignore
+                if (movementDistance < jitter) {
+                  return;
                 }
-                // If movement > jitter but still low speed, treat as potential noise unless timeout passed
-                if (movementDistance < jitter * 0.5) {  // Even stricter for tiny moves
+                if (movementDistance < jitter * 0.8 && timeSinceStable > STATIONARY_TIMEOUT_MS) {
                   return;
                 }
               } else {
                 // Moving: Update freely, but still filter extreme jitter
-                if (movementDistance < jitter * 0.3) {  // 30% of jitter for moving (less strict)
+                if (movementDistance < jitter * 0.6) {
                   return;
                 }
               }
@@ -356,7 +353,7 @@ export default function HomeScreen() {
               return updated;
             });
 
-            const jitter = Math.min(Math.max(rawAccuracy * 1.5 || 30, 20), 50);  // Reuse for speed calc
+            const jitter = Math.max((rawAccuracy || 20) * 2, 30);
             // Enhanced speed: Include vertical component from KF
             const horizontalSpeedKmh = (speed && speed >= 0.5 && smoothedAccuracy <= 20 && userLocationRef.current && calculateDistance(smoothedLat, smoothedLon, userLocationRef.current.latitude, userLocationRef.current.longitude) >= jitter)
               ? Math.round(speed * 3.6)
@@ -372,8 +369,8 @@ export default function HomeScreen() {
                 smoothedLat, smoothedLon, userLocationRef.current.latitude, userLocationRef.current.longitude
               ) : 10;
              
-              const jitter = Math.min(Math.max(rawAccuracy * 1.5 || 30, 20), 50);  // Match above
-              const isWalking = (speed && speed >= 1.0) || (movementDistance >= jitter * 0.7);  // Slightly less strict for following
+              const jitter = Math.max((rawAccuracy || 20) * 2, 30);
+              const isWalking = (speed && speed >= 1.0) || (movementDistance >= jitter);
               const hasGoodAccuracy = rawAccuracy && rawAccuracy <= 20;
               if (!speed || speed < 0.5) {
                 if (movementDistance > jitter && hasGoodAccuracy && (Date.now() - lastStableTime > 1000)) {  // New timeout
@@ -428,7 +425,7 @@ export default function HomeScreen() {
          
           setUserHeading(heading);
          
-          if (isHeadingUp && isNavigating && !isLocationLocked) {
+          if (isHeadingUp && isNavigating) {
             setMapHeading(heading);
            
             if (mapRef.current && mapRef.current.animateCamera) {
@@ -503,13 +500,8 @@ export default function HomeScreen() {
     }
     try {
       if (typeof locationAccuracy === 'number' && locationAccuracy > 25) {
-        setRoutingStatus('Waiting for better GPS accuracy');
+        setRoutingStatus('Proceeding with current GPS fix');
         setRoutingError(null);
-        if ((Date.now() - accuracyWarnAt.current) > 20000) {
-          accuracyWarnAt.current = Date.now();
-          Alert.alert('GPS Accuracy Low', 'Please wait a moment for a better GPS fix before starting navigation.');
-        }
-        return;
       }
       const origin = `${userLocation.latitude},${userLocation.longitude}`;
       const dest = `${destination.latitude},${destination.longitude}`;
@@ -753,7 +745,7 @@ export default function HomeScreen() {
    
     if (isHeadingUp) {
       setMapHeading(0);
-      if (!isLocationLocked && mapRef.current && mapRef.current.animateCamera) {
+      if (mapRef.current && mapRef.current.animateCamera) {
         mapRef.current.animateCamera({
           heading: 0,
           pitch: 0,
@@ -762,7 +754,7 @@ export default function HomeScreen() {
     } else {
       if (userHeading !== null) {
         setMapHeading(userHeading);
-        if (!isLocationLocked && mapRef.current && mapRef.current.animateCamera) {
+        if (mapRef.current && mapRef.current.animateCamera) {
           mapRef.current.animateCamera({
             heading: userHeading,
             pitch: 0,
@@ -813,7 +805,6 @@ export default function HomeScreen() {
           rotateEnabled={true}
           pitchEnabled={false}
           onRegionChangeComplete={(newRegion) => {
-            if (isLocationLocked) return;
             if (isProgrammaticRegionChange.current || (Date.now() - lastProgrammaticRegionChangeAt.current) < 200) {
               isProgrammaticRegionChange.current = false;
               return;
@@ -877,10 +868,10 @@ export default function HomeScreen() {
               </Marker>
             );
           })}
-          {((lockedLocation || stableUserLocation || userLocation)) && locationAccuracy && (
+          {(stableUserLocation || userLocation) && locationAccuracy && (
             <>
               <Marker
-                coordinate={{ latitude: (lockedLocation || stableUserLocation || userLocation).latitude, longitude: (lockedLocation || stableUserLocation || userLocation).longitude }}
+                coordinate={{ latitude: (stableUserLocation || userLocation).latitude, longitude: (stableUserLocation || userLocation).longitude }}
                 anchor={{ x: 0.5, y: 0.5 }}
               >
                 <View style={styles.userMarkerOuter}>
@@ -888,7 +879,7 @@ export default function HomeScreen() {
                 </View>
               </Marker>
               <Circle
-                center={{ latitude: (lockedLocation || stableUserLocation || userLocation).latitude, longitude: (lockedLocation || stableUserLocation || userLocation).longitude }}
+                center={{ latitude: (stableUserLocation || userLocation).latitude, longitude: (stableUserLocation || userLocation).longitude }}
                 radius={getAccuracyRadius(locationAccuracy)}
                 strokeColor="rgba(30,144,255,0.6)"
                 fillColor="rgba(30,144,255,0.2)"
@@ -984,42 +975,6 @@ export default function HomeScreen() {
           <Text style={styles.compassText}>
             {isHeadingUp ? 'Heading' : 'North'}
           </Text>
-        </TouchableOpacity>
-      )}
-      {Platform.OS !== 'web' && (
-        <TouchableOpacity
-          style={styles.lockButton}
-          onPress={() => {
-            setIsLocationLocked(prev => {
-              if (!prev) {
-                const src = stableUserLocation || userLocation;
-                if (src) {
-                  setLockedLocation({ latitude: src.latitude, longitude: src.longitude, altitude: src.altitude });
-                  setIsFollowingUser(false);
-                  if (isHeadingUp) {
-                    setIsHeadingUp(false);
-                    setMapHeading(0);
-                    if (mapRef.current && mapRef.current.animateCamera) {
-                      mapRef.current.animateCamera({ heading: 0, pitch: 0 }, { duration: 300 });
-                    }
-                  }
-                }
-              } else {
-                setLockedLocation(null);
-              }
-              return !prev;
-            });
-          }}
-          activeOpacity={0.7}
-        >
-          <View style={styles.lockIcon}>
-            <Ionicons
-              name={isLocationLocked ? 'lock-closed' : 'lock-open'}
-              size={24}
-              color={isLocationLocked ? theme.colors.primary : '#666'}
-            />
-          </View>
-          <Text style={styles.lockText}>{isLocationLocked ? 'Locked' : 'Unlocked'}</Text>
         </TouchableOpacity>
       )}
       {/* Heading Indicator */}
@@ -1190,33 +1145,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   compassText: {
-    fontSize: 9,
-    color: '#666',
-    marginTop: 2,
-    fontWeight: '600',
-  },
-  lockButton: {
-    position: 'absolute',
-    top: 190,
-    right: 20,
-    backgroundColor: 'white',
-    borderRadius: 30,
-    padding: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3.84,
-    elevation: 5,
-    alignItems: 'center',
-    zIndex: 998,
-  },
-  lockIcon: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  lockText: {
     fontSize: 9,
     color: '#666',
     marginTop: 2,

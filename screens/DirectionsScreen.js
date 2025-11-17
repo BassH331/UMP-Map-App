@@ -23,6 +23,51 @@ import { useSettings } from '../contexts/SettingsContext';
 import theme from '../utils/theme';
 import { routeBetween } from '../utils/osmRouter';
 
+class KalmanFilter {
+  constructor(initialPos = 0, processNoise = 1e-8, measurementNoise = 1e-7) {
+    this.x = [initialPos, 0];
+    this.P = [[1e-6, 0], [0, 1e-6]];
+    this.Q = [[processNoise / 2, 0], [0, processNoise]];
+    this.R = measurementNoise;
+    this.H = [1, 0];
+  }
+  predict(dt) {
+    const F = [[1, dt], [0, 1]];
+    const newX0 = this.x[0] + this.x[1] * dt;
+    const newX1 = this.x[1];
+    this.x = [newX0, newX1];
+    const Ft = [[1, 0], [dt, 1]];
+    const P00 = F[0][0] * (this.P[0][0] * F[0][0] + this.P[0][1] * F[1][0]) + F[0][1] * (this.P[1][0] * F[0][0] + this.P[1][1] * F[1][0]) + this.Q[0][0];
+    const P01 = F[0][0] * (this.P[0][0] * Ft[0][1] + this.P[0][1] * Ft[1][1]) + F[0][1] * (this.P[1][0] * Ft[0][1] + this.P[1][1] * Ft[1][1]) + this.Q[0][1];
+    const P10 = P01;
+    const P11 = F[1][0] * (this.P[0][0] * Ft[0][1] + this.P[0][1] * Ft[1][1]) + F[1][1] * (this.P[1][0] * Ft[0][1] + this.P[1][1] * Ft[1][1]) + this.Q[1][1];
+    this.P = [[P00, P01], [P10, P11]];
+  }
+  update(z, dt = 0.1) {
+    this.predict(dt);
+    const Hx = this.H[0] * this.x[0] + this.H[1] * this.x[1];
+    const y = z - Hx;
+    const S = this.P[0][0] * this.H[0]**2 + 2 * this.P[0][1] * this.H[0] * this.H[1] + this.P[1][1] * this.H[1]**2 + this.R;
+    const K0 = (this.P[0][0] * this.H[0] + this.P[1][0] * this.H[1]) / S;
+    const K1 = (this.P[0][1] * this.H[0] + this.P[1][1] * this.H[1]) / S;
+    const K = [K0, K1];
+    this.x[0] += K[0] * y;
+    this.x[1] += K[1] * y;
+    const KH0 = K[0] * this.H[0];
+    const KH1 = K[0] * this.H[1];
+    const IKH00 = 1 - KH0;
+    const IKH01 = -KH1;
+    const IKH10 = 0;
+    const IKH11 = 1;
+    const newP00 = IKH00 * this.P[0][0] + IKH01 * this.P[1][0];
+    const newP01 = IKH00 * this.P[0][1] + IKH01 * this.P[1][1];
+    const newP10 = IKH10 * this.P[0][0] + IKH11 * this.P[1][0];
+    const newP11 = IKH10 * this.P[0][1] + IKH11 * this.P[1][1];
+    this.P = [[newP00, newP01], [newP10, newP11]];
+  }
+  getPosition() { return this.x[0]; }
+  getVelocity() { return this.x[1]; }
+}
 
 export default function DirectionsScreen({ route }) {
   const navigation = useNavigation();
@@ -77,6 +122,10 @@ export default function DirectionsScreen({ route }) {
   });
 
   const routeCacheRef = useRef([]);
+  const kfLat = useRef(null);
+  const kfLon = useRef(null);
+  const kfAlt = useRef(null);
+  const prevTimestampRef = useRef(0);
   const [isFetchingRoute, setIsFetchingRoute] = useState(false);
 
   useEffect(() => {
@@ -326,18 +375,28 @@ export default function DirectionsScreen({ route }) {
 
         if (!isMounted) return;
 
+        const degToMeters = 111000;
+        const initialR = (location.coords.accuracy / degToMeters) ** 2;
+        kfLat.current = new KalmanFilter(location.coords.latitude, 1e-8, initialR);
+        kfLon.current = new KalmanFilter(location.coords.longitude, 1e-8, initialR);
+        kfAlt.current = new KalmanFilter(location.coords.altitude || 0, 1e-8, initialR * 10);
+        prevTimestampRef.current = location.timestamp || Date.now();
+        const smLat0 = kfLat.current.getPosition();
+        const smLon0 = kfLon.current.getPosition();
+        const smAlt0 = kfAlt.current.getPosition();
+        const smAcc0 = Math.max(location.coords.accuracy, Math.sqrt(kfLat.current.P[0][0]) * degToMeters);
         // Mark programmatic change before updating region
         isProgrammaticRegionChange.current = true;
         lastProgrammaticRegionChangeAt.current = Date.now();
         setState(prev => ({
           ...prev,
-          userLocation: location.coords,
-          accuracy: location.coords.accuracy,
-          stableUserLocation: location.coords,
+          userLocation: { latitude: smLat0, longitude: smLon0, altitude: smAlt0 },
+          accuracy: smAcc0,
+          stableUserLocation: { latitude: smLat0, longitude: smLon0, altitude: smAlt0 },
           region: (prev.isFollowingUser && !prev.destinationLock)
             ? {
-                latitude: location.coords.latitude,
-                longitude: location.coords.longitude,
+                latitude: smLat0,
+                longitude: smLon0,
                 latitudeDelta: 0.002,
                 longitudeDelta: 0.002,
               }
@@ -361,33 +420,50 @@ export default function DirectionsScreen({ route }) {
           {
             accuracy: Location.Accuracy.High,
             timeInterval: 2000,
-            distanceInterval: 5,
+            distanceInterval: 10,
           },
           (newLocation) => {
             if (!isMounted) return;
             
             try {
               const { coords } = newLocation;
+              const dt = prevTimestampRef.current ? ((newLocation.timestamp || Date.now()) - prevTimestampRef.current) / 1000 : 0.1;
+              prevTimestampRef.current = newLocation.timestamp || Date.now();
+              const rawAcc = typeof coords.accuracy === 'number' ? coords.accuracy : 25;
+              const degToMeters2 = 111000;
+              const currentR = (rawAcc / degToMeters2) ** 2;
+              if (kfLat.current && kfLon.current && kfAlt.current) {
+                kfLat.current.R = currentR;
+                kfLon.current.R = currentR;
+                kfAlt.current.R = currentR * 10;
+                kfLat.current.update(coords.latitude, dt);
+                kfLon.current.update(coords.longitude, dt);
+                kfAlt.current.update(coords.altitude || 0, dt);
+              }
+              const smLat = kfLat.current ? kfLat.current.getPosition() : coords.latitude;
+              const smLon = kfLon.current ? kfLon.current.getPosition() : coords.longitude;
+              const smAlt = kfAlt.current ? kfAlt.current.getPosition() : (coords.altitude || 0);
+              const kfUnc = kfLat.current ? Math.sqrt(kfLat.current.P[0][0]) * degToMeters2 : rawAcc;
+              const smAcc = Math.max(rawAcc, kfUnc);
               setState(prev => {
                 if (!prev.coords || !prev.userLocation) return prev;
                 
-                // Calculate movement distance from previous location
                 const movementDistance = calculateDistance(
-                  coords.latitude,
-                  coords.longitude,
+                  smLat,
+                  smLon,
                   prev.userLocation.latitude,
                   prev.userLocation.longitude
                 );
 
                 const isStationary = !coords.speed || coords.speed < 0.5;
-                const jitter = Math.max(typeof coords.accuracy === 'number' ? coords.accuracy : 25, 20);
+                const jitter = Math.max((rawAcc || 20) * 2, 30);
                 if (isStationary && movementDistance < jitter) {
                   return prev;
                 }
                 
                 const distance = calculateDistance(
-                  coords.latitude,
-                  coords.longitude,
+                  smLat,
+                  smLon,
                   prev.coords.latitude,
                   prev.coords.longitude
                 );
@@ -395,10 +471,10 @@ export default function DirectionsScreen({ route }) {
                 // Compute remaining distance along the fetched route polyline for accuracy
                 let remainingMeters = distance;
                 if (prev.routeCoordinates && prev.routeCoordinates.length > 1) {
-                  const nearestIdx = findNearestIndexOnRoute(prev.routeCoordinates, coords.latitude, coords.longitude);
+                  const nearestIdx = findNearestIndexOnRoute(prev.routeCoordinates, smLat, smLon);
                   if (nearestIdx >= 0) {
                     const nearestPt = prev.routeCoordinates[nearestIdx];
-                    const toPolyline = haversineMeters(coords.latitude, coords.longitude, nearestPt.latitude, nearestPt.longitude);
+                    const toPolyline = haversineMeters(smLat, smLon, nearestPt.latitude, nearestPt.longitude);
                     const alongRoute = sumPolylineDistanceFrom(prev.routeCoordinates, nearestIdx);
                     remainingMeters = Math.round(toPolyline + alongRoute);
                   }
@@ -409,41 +485,41 @@ export default function DirectionsScreen({ route }) {
                 if (lastLocRef.current && lastLocRef.current.t) {
                   const dt = (now - lastLocRef.current.t) / 1000;
                   const dist = calculateDistance(
-                    coords.latitude,
-                    coords.longitude,
+                    smLat,
+                    smLon,
                     lastLocRef.current.lat ?? coords.latitude,
                     lastLocRef.current.lon ?? coords.longitude
                   );
                   const mps = dt > 0 ? dist / dt : 0;
                   derivedKmh = mps * 3.6;
                 }
-                lastLocRef.current = { lat: coords.latitude, lon: coords.longitude, t: now };
+                lastLocRef.current = { lat: smLat, lon: smLon, t: now };
                 const rawKmh = coords.speed ? coords.speed * 3.6 : 0;
-                const trustedKmh = (coords.accuracy && coords.accuracy <= 20 && movementDistance >= jitter && rawKmh >= 0.5)
+                const trustedKmh = (rawAcc && rawAcc <= 20 && movementDistance >= jitter && rawKmh >= 0.5)
                   ? rawKmh
                   : 0;
                 const speedKmh = Math.max(trustedKmh, derivedKmh >= 0.5 ? derivedKmh : 0);
                 speedAvgRef.current = 0.7 * speedAvgRef.current + 0.3 * speedKmh;
                 const next = {
                   ...prev,
-                  userLocation: coords,
-                  accuracy: coords.accuracy,
+                  userLocation: { latitude: smLat, longitude: smLon, altitude: smAlt },
+                  accuracy: smAcc,
                   speed: Math.round(speedAvgRef.current),
                   distance: remainingMeters,
                 };
 
                 // Update heading from movement if sensor unavailable
                 if (lastLocRef.current && lastLocRef.current.lat != null && lastLocRef.current.lon != null) {
-                  const brng = bearingDegrees(lastLocRef.current.lat, lastLocRef.current.lon, coords.latitude, coords.longitude);
+                  const brng = bearingDegrees(lastLocRef.current.lat, lastLocRef.current.lon, smLat, smLon);
                   if (!isNaN(brng)) {
                     next.heading = Math.round(brng);
                   }
                 }
 
-                const isWalking = (!isStationary && movementDistance > Math.max(jitter, 20)) || (speedAvgRef.current >= 1.0);
-                const hasGoodAccuracy = coords.accuracy && coords.accuracy <= 20;
+                const isWalking = (!isStationary && movementDistance > jitter) || (speedAvgRef.current >= 1.0);
+                const hasGoodAccuracy = rawAcc && rawAcc <= 20;
                 if (isWalking && hasGoodAccuracy) {
-                  next.stableUserLocation = coords;
+                  next.stableUserLocation = { latitude: smLat, longitude: smLon, altitude: smAlt };
                 }
 
                 // Compute ETA using current speed (m/s) with mode-based fallback
@@ -487,8 +563,8 @@ export default function DirectionsScreen({ route }) {
                 // Update map region when follow-user is enabled and auto-zoom is on
                 if (prev.isFollowingUser && !prev.destinationLock && autoZoom && isWalking && hasGoodAccuracy) {
                   next.region = {
-                    latitude: coords.latitude,
-                    longitude: coords.longitude,
+                    latitude: smLat,
+                    longitude: smLon,
                     latitudeDelta: prev.region.latitudeDelta,
                     longitudeDelta: prev.region.longitudeDelta,
                   };
@@ -498,7 +574,7 @@ export default function DirectionsScreen({ route }) {
                 }
 
                 // Update latest accuracy so routing can gate on it
-                next.accuracy = coords.accuracy;
+                next.accuracy = smAcc;
                 return next;
               });
             } catch (error) {
@@ -559,14 +635,8 @@ export default function DirectionsScreen({ route }) {
       return;
     }
 
-    // Gate routing on minimum accuracy to avoid incorrect routes when standing still
     if (typeof state.accuracy === 'number' && state.accuracy > 25) {
-      setState(prev => ({ ...prev, routingStatus: 'Waiting for better GPS accuracy', routingError: null }));
-      if ((Date.now() - accuracyWarnAt.current) > 20000) {
-        accuracyWarnAt.current = Date.now();
-        Alert.alert('GPS Accuracy Low', 'Please wait a moment for a better GPS fix before starting navigation.');
-      }
-      return;
+      setState(prev => ({ ...prev, routingStatus: 'Proceeding with current GPS fix', routingError: null }));
     }
 
     try {
