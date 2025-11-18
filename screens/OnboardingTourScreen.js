@@ -21,9 +21,9 @@ const STEPS = [
   {
     key: 'search_favorites',
     icon: 'search-outline',
-    title: 'Search & Save Favorites',
+    title: 'Search',
     description:
-      'Find any venue by name. Save locations you visit often and access them again from the Favorites tab.',
+      'Find any venue by name.',
   },
   {
     key: 'smart_directions',

@@ -35,7 +35,7 @@
           "android": {
             "compileSdkVersion": 35,
             "targetSdkVersion": 35,
-            "minSdkVersion": 23,
+            "minSdkVersion": 24,
             "packagingOptions": {
               "pickFirst": [
                 "**/libc++_shared.so",
@@ -56,9 +56,8 @@
     },
     "extra": {
       "eas": {
-        "projectId": "5b648b1d-9ec7-48e7-8e4f-582de646644a"
+        "projectId": "db45731b-64c9-466c-a5f7-16cdbe311ad2"
       }
-    },
-    "owner": "bongza"
+    }
   }
 }
