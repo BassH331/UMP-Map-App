@@ -325,32 +325,32 @@ Custom 3D Kalman filter implementation (`HomeScreen.js`, `DirectionsScreen.js`) 
 
 ## 📸 Screenshots
 
-> **Add your screenshots here** — replace the placeholder paths with actual images in your repo.
+### Welcome & Onboarding
+| Welcome | Interactive Tutorial |
+|:-------:|:--------------------:|
+| ![Welcome](assets/screenshots/onboarding-welcome.png) | ![Tutorial](assets/screenshots/onboarding-tutorial.png) |
 
-### Home Screen — Map & Navigation
-| Map View | Navigation Active | Search Results |
-|:--------:|:-----------------:|:--------------:|
-| ![Map](assets/screenshots/home-map.png) | ![Nav](assets/screenshots/home-nav.png) | ![Search](assets/screenshots/home-search.png) |
+### Map, Navigation & Categories
+> These screens render the live map and are best captured from a device or emulator
+> (the map is disabled on web). To add them, save PNGs into `assets/screenshots/`
+> with the filenames below, then uncomment the gallery.
 
-### Directions Screen
-| Walk Mode | Drive Mode | Draggable Panel |
-|:---------:|:----------:|:---------------:|
-| ![Walk](assets/screenshots/directions-walk.png) | ![Drive](assets/screenshots/directions-drive.png) | ![Panel](assets/screenshots/directions-panel.png) |
+<!-- Add device screenshots to assets/screenshots/ and uncomment:
+| Home / Map | Navigation | Settings |
+|:----------:|:----------:|:--------:|
+| ![Map](assets/screenshots/home-map.png) | ![Nav](assets/screenshots/navigation.png) | ![Settings](assets/screenshots/settings.png) |
 
-### Explore & Categories
-| Food Category | Education | Libraries |
-|:-------------:|:---------:|:---------:|
+| Food | Education | Libraries |
+|:----:|:---------:|:---------:|
 | ![Food](assets/screenshots/explore-food.png) | ![Edu](assets/screenshots/explore-education.png) | ![Lib](assets/screenshots/explore-libraries.png) |
+-->
 
-### Onboarding & Settings
-| Welcome | Tutorial Step 1 | Settings |
-|:-------:|:---------------:|:--------:|
-| ![Welcome](assets/screenshots/onboarding-welcome.png) | ![Tutorial](assets/screenshots/onboarding-tutorial.png) | ![Settings](assets/screenshots/settings.png) |
-
-**To add screenshots:**
-1. Create `assets/screenshots/` directory
-2. Add PNG/JPG files (recommended: 1080×1920 for phone, 1280×720 for tablet)
-3. Update the table above with correct filenames
+**Capturing the map screens (recommended: 1080×1920 phone):**
+1. Run the app on a device/emulator (`npm run android` / `npm run ios`).
+2. Save screenshots into `assets/screenshots/` using these filenames:
+   `home-map.png`, `navigation.png`, `settings.png`,
+   `explore-food.png`, `explore-education.png`, `explore-libraries.png`.
+3. Uncomment the gallery block above.
 
 ---
 
