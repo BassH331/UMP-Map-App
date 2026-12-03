@@ -1,6 +1,6 @@
 # UMP Campus Guide
 
-A production-grade React Native Expo application for navigating the **University Malaysia Pahang (UMP)** campus. Built with real-time GPS navigation, offline routing fallback, interactive maps, and a modern cross-platform UI.
+A production-grade React Native Expo application for navigating the **University of Mpumalanga (UMP)** campus. Built with real-time GPS navigation, offline routing fallback, interactive maps, and a modern cross-platform UI.
 
 ---
 
